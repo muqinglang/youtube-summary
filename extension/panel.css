@@ -153,6 +153,9 @@ textarea {
   font-size: 12px;
   padding: 5px 2px;
 }
+a.text-button {
+  text-decoration: none;
+}
 .text-button:hover,
 .text-button.is-active {
   color: var(--accent);

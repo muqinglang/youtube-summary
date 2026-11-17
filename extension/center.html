@@ -17,20 +17,37 @@
     <div class="center-body">
       <nav class="center-nav" aria-label="学习中心">
         <a href="#favorites" aria-current="page">收藏视频 <small id="favorites-badge"></small></a>
+        <a href="#notes">笔记 <small id="notes-badge"></small></a>
       </nav>
-      <main id="favorites" class="center-section" aria-labelledby="favorites-title">
-        <div class="section-head">
-          <h2 id="favorites-title">收藏视频</h2>
-          <span id="favorites-count" class="muted"></span>
-          <label for="favorites-search" class="sr-only">搜索收藏的视频</label
-          ><input id="favorites-search" type="search" placeholder="搜索标题或频道" />
-        </div>
-        <div id="favorites-list" class="video-grid"></div>
-        <div id="favorites-empty" class="empty" hidden>
-          <h3>还没有收藏的视频</h3>
-          <p>在学习页标题旁点 ☆，看过的视频就会收在这里，换台电脑登录同一账号也能看到。</p>
-        </div>
-        <p id="favorites-nomatch" class="muted" hidden>没有标题或频道匹配的视频。</p>
+      <main>
+        <section id="favorites" class="center-section" aria-labelledby="favorites-title">
+          <div class="section-head">
+            <h2 id="favorites-title">收藏视频</h2>
+            <span id="favorites-count" class="muted"></span>
+            <label for="favorites-search" class="sr-only">搜索收藏的视频</label
+            ><input id="favorites-search" type="search" placeholder="搜索标题或频道" />
+          </div>
+          <div id="favorites-list" class="video-grid"></div>
+          <div id="favorites-empty" class="empty" hidden>
+            <h3>还没有收藏的视频</h3>
+            <p>在学习页标题旁点 ☆，看过的视频就会收在这里，换台电脑登录同一账号也能看到。</p>
+          </div>
+          <p id="favorites-nomatch" class="muted" hidden>没有标题或频道匹配的视频。</p>
+        </section>
+        <section id="notes" class="center-section" aria-labelledby="notes-title" hidden>
+          <div class="section-head">
+            <h2 id="notes-title">笔记</h2>
+            <span id="notes-count" class="muted" role="status"></span>
+            <label for="notes-search" class="sr-only">搜索笔记</label
+            ><input id="notes-search" type="search" placeholder="搜索标题、原文、译文或想法" />
+          </div>
+          <div id="notes-list" class="note-groups"></div>
+          <div id="notes-empty" class="empty" hidden>
+            <h3>还没有笔记</h3>
+            <p>在学习页的字幕里点「存为笔记」，这里会按视频收好；点时间就回到视频的那一秒。</p>
+          </div>
+          <p id="notes-nomatch" class="muted" hidden>没有匹配的笔记。</p>
+        </section>
       </main>
     </div>
   </body>

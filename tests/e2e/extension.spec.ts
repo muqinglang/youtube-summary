@@ -916,6 +916,25 @@ test('a note survives closing the learning page, and shows under its own video a
   await expect(panel.locator('.clip-card .clip-text')).toHaveText(kept!.trim());
   await expect(panel.locator('#notes-count')).toHaveText('1 条');
 
+  // The learning center lists it under its video, finds it by its words, and its time opens the
+  // learning page at that second.
+  const center = await context.newPage();
+  await center.goto(new URL('center.html#notes', learning.url()).href);
+  await expect(center.locator('.note-group')).toHaveCount(1);
+  await expect(center.locator('.note-summary .video-title')).toHaveText(VIDEO_TITLE);
+  await expect(center.locator('#notes-badge')).toHaveText('1');
+  await center.locator('#notes-search').fill('no note says this');
+  await expect(center.locator('#notes-nomatch')).toBeVisible();
+  await center.locator('#notes-search').fill(kept!.trim().split(/\s+/).slice(0, 2).join(' '));
+  await expect(center.locator('.note-group')).toHaveAttribute('open', '');
+  const second = await center.locator('.note-time').getAttribute('data-start');
+  await center.locator('.note-time').click();
+  await expect.poll(() => learning.url()).toContain(`start=${second}`);
+  await center.close();
+  await learning.bringToFront();
+  await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
+  await panel.locator('#tab-notes').click();
+
   await panel.locator('#notes-clear').click();
   await expect(panel.locator('.clip-card')).toHaveCount(0);
   expect(browserErrors).toEqual([]);

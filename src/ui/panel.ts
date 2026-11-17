@@ -36,13 +36,11 @@ import { cacheKey, clearCache, readCache, writeCache } from './cache';
 import {
   accountCloud,
   pushClips,
-  readAllClips,
   readClips,
   syncClips,
   syncNoteIndex,
   uploadLegacyClips,
   writeClips,
-  type VideoClips,
 } from './notes';
 import { downloadFile, element as $, errorMessage, escapeHtml as esc } from './dom';
 import { runJob, send } from './runtime';
@@ -73,7 +71,6 @@ const state: {
   glossary?: Glossary;
   clips: Clip[];
   /** Whether the notes view shows this video's notes or everything kept on this machine. */
-  notesScope: 'video' | 'all';
   tab: Tab;
   query: string;
   follow: boolean;
@@ -90,7 +87,6 @@ const state: {
   jobTask?: AiRequest['task'];
 } = {
   translations: {},
-  notesScope: 'video',
   tab: 'transcript',
   query: '',
   follow: true,
@@ -245,122 +241,7 @@ function renderGlossary(): void {
   );
 }
 
-/** Notes from other videos, opened and edited the same way as this video's own. */
-function renderVideoClips(video: { videoId: string; title: string; clips: Clip[] }): HTMLElement[] {
-  const head = document.createElement('div');
-  head.className = 'clip-group';
-  const title = document.createElement('span');
-  title.className = 'clip-group-title';
-  title.textContent = video.title || video.videoId;
-  const count = document.createElement('span');
-  count.textContent = `${video.clips.length} 条`;
-  head.append(title, count);
-  const cards = video.clips.map((clip) => {
-    const card = document.createElement('div');
-    card.className = 'clip-card';
-    const row = document.createElement('div');
-    row.className = 'clip-head';
-    const url = watchUrl(video.videoId, clip.start);
-    if (video.videoId === state.video?.id) {
-      const jump = document.createElement('button');
-      jump.className = 'term-jump';
-      jump.dataset.seek = String(clip.start);
-      jump.textContent = `${formatTime(clip.start)} ↗`;
-      row.append(jump);
-    } else if (url) {
-      const link = document.createElement('a');
-      link.className = 'term-jump';
-      link.href = url;
-      link.target = '_blank';
-      link.rel = 'noreferrer noopener';
-      link.textContent = `${formatTime(clip.start)} ↗`;
-      row.append(link);
-    }
-    const remove = document.createElement('button');
-    remove.className = 'text-button clip-remove';
-    remove.dataset.unclip = noteRef(video.videoId, clip.id);
-    remove.textContent = '删除';
-    row.append(remove);
-    const body = document.createElement('button');
-    body.className = 'clip-body';
-    body.dataset.note = noteRef(video.videoId, clip.id);
-    const text = document.createElement('p');
-    text.className = 'clip-text';
-    text.textContent = clip.text;
-    body.append(text);
-    if (clip.translation) {
-      const line = document.createElement('p');
-      line.className = 'clip-translation';
-      line.textContent = clip.translation;
-      body.append(line);
-    }
-    card.append(row, body);
-    const comment = document.createElement('button');
-    comment.className = clip.comment ? 'clip-comment-open' : 'clip-comment-open is-empty';
-    comment.dataset.note = noteRef(video.videoId, clip.id);
-    comment.textContent = clip.comment || '写下你的想法…';
-    card.append(comment);
-    return card;
-  });
-  return [head, ...cards];
-}
-
-/** How many of the account's other videos one visit to this view will fetch. */
-const NOTE_PULL_LIMIT = 30;
-
-function paintAllClips(videos: VideoClips[], titles: Map<string, string>, status = ''): void {
-  const total = videos.reduce((count, video) => count + video.clips.length, 0);
-  $('#notes-list').hidden = !total;
-  $('#notes-empty').hidden = Boolean(total);
-  $('#notes-count').textContent = status || (total ? `${videos.length} 个视频 · ${total} 条` : '');
-  $<HTMLButtonElement>('#notes-clear').hidden = true;
-  $('#notes-list').replaceChildren(
-    ...videos.flatMap((video) =>
-      renderVideoClips({ ...video, title: video.title || titles.get(video.videoId) || '' }),
-    ),
-  );
-}
-
-/**
- * This machine's notes paint first, then the account's index says which other videos have notes
- * and those are fetched. The account stores one item per video and cannot list them, so the index
- * is the only way a machine that never opened a video knows there is anything to ask for.
- */
-async function renderAllClips(): Promise<void> {
-  const titles = new Map<string, string>();
-  let videos = await readAllClips();
-  if (state.notesScope !== 'all') return;
-  paintAllClips(videos, titles);
-  const known = await syncNoteIndex(cloud);
-  if (state.notesScope !== 'all') return;
-  for (const video of known) titles.set(video.videoId, video.title);
-  const missing = known
-    .filter((video) => !videos.some((held) => held.videoId === video.videoId))
-    .slice(0, NOTE_PULL_LIMIT);
-  if (!missing.length) return paintAllClips(videos, titles);
-  paintAllClips(videos, titles, `正在从账号载入另外 ${missing.length} 个视频的笔记…`);
-  for (const video of missing) {
-    if (state.notesScope !== 'all') return;
-    // One unreachable video must not stop the rest from arriving.
-    await syncClips(video.videoId, cloud).catch(() => undefined);
-  }
-  videos = await readAllClips();
-  if (state.notesScope !== 'all') return;
-  paintAllClips(videos, titles);
-}
-
-function setNotesScope(scope: 'video' | 'all'): void {
-  state.notesScope = scope;
-  $('#notes-scope-video').setAttribute('aria-selected', String(scope === 'video'));
-  $('#notes-scope-all').setAttribute('aria-selected', String(scope === 'all'));
-  renderClips();
-}
-
 function renderClips(): void {
-  if (state.notesScope === 'all') {
-    void renderAllClips().catch((error: unknown) => notice(errorMessage(error), true));
-    return;
-  }
   const list = $('#notes-list');
   const clips = state.clips;
   list.hidden = !clips.length;
@@ -434,7 +315,7 @@ async function loadClips(videoId: string): Promise<void> {
 }
 
 /**
- * A note names the video it belongs to, so editing one from the 全部视频 list is the same work as
+ * A note names the video it belongs to, so editing one from another video is the same work as
  * editing one from this video: read that video's notes, write them back, push them up.
  */
 function noteRef(videoId: string, id: string): string {
@@ -2784,8 +2665,6 @@ function bindEvents(): void {
   on('#explain-panel-clip', 'click', () =>
     clipExplained().catch((error: unknown) => notice(errorMessage(error), true)),
   );
-  on('#notes-scope-video', 'click', () => setNotesScope('video'));
-  on('#notes-scope-all', 'click', () => setNotesScope('all'));
   // Capture: a word beats the row's own seek, which is still what the rest of the row does.
   $('#transcript-list').addEventListener(
     'click',

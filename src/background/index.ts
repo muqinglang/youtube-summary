@@ -225,7 +225,7 @@ async function dispatch(
       );
     }
     case 'learning:openVideo':
-      return openLearningForVideo(request.videoId);
+      return openLearningForVideo(request.videoId, request.start);
     case 'sync:get':
       return (await accountItems(request.key)).getItem(
         request.key,
