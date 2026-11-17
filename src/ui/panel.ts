@@ -34,6 +34,7 @@ import type {
 } from '../shared/types';
 import { cacheKey, clearCache, readCache, writeCache } from './cache';
 import {
+  accountCloud,
   pushClips,
   readAllClips,
   readClips,
@@ -41,7 +42,6 @@ import {
   syncNoteIndex,
   uploadLegacyClips,
   writeClips,
-  type Cloud,
   type VideoClips,
 } from './notes';
 import { downloadFile, element as $, errorMessage, escapeHtml as esc } from './dom';
@@ -412,11 +412,7 @@ function renderClips(): void {
   );
 }
 
-/** The account's copy of notes and results, reached through the worker, which holds the session. */
-const cloud: Cloud = {
-  get: (key) => send({ type: 'sync:get', key }),
-  put: (key, value, updatedAt) => send({ type: 'sync:put', key, value, updatedAt }),
-};
+const cloud = accountCloud;
 
 /**
  * Clips belong to the video, not to a session, so they are reloaded whenever it changes: this

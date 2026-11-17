@@ -306,3 +306,65 @@ export function openLearningFromTab(
     return Promise.reject(new AiError('请先打开 YouTube 视频页面。'));
   return enqueueOpen(tab.id, id);
 }
+
+/** Resolves once the tab has finished loading, or after `ms` either way. */
+function loaded(tabId: number, ms: number): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer);
+      chrome.tabs.onUpdated.removeListener(listen);
+      resolve();
+    };
+    const listen = (id: number, change: { status?: string }) => {
+      if (id === tabId && change.status === 'complete') done();
+    };
+    const timer = setTimeout(done, ms);
+    chrome.tabs.onUpdated.addListener(listen);
+  });
+}
+
+/**
+ * Opens a video from the learning center, where there is no YouTube tab yet. Subtitles are read
+ * through the YouTube page, so one is opened first, then the learning page from it once the page
+ * answers — the same path as clicking 旁听 AI there.
+ */
+export async function openLearningForVideo(
+  videoId: unknown,
+): Promise<{ tabId: number; reused: boolean }> {
+  const parsed = videoIdSchema.safeParse(videoId);
+  if (!parsed.success) throw new AiError('视频地址无效。');
+  // A tab already showing this video is used as it is; only otherwise is a new one opened.
+  const open = await chrome.tabs.query({
+    url: ['https://www.youtube.com/watch*', 'https://m.youtube.com/watch*'],
+  });
+  const source =
+    open.find((tab) => youtubeVideoId(tab.pendingUrl ?? tab.url) === parsed.data) ??
+    (await chrome.tabs.create({
+      url: `https://www.youtube.com/watch?v=${parsed.data}`,
+      active: true,
+    }));
+  if (source.id === undefined) throw new AiError('无法打开 YouTube 页面，请稍后重试。');
+  if (source.status !== 'complete') await loaded(source.id, 20_000);
+  let failure: unknown;
+  // The content script and the player data arrive a moment after the page reports complete.
+  // Opening before the player knows the video would carry an empty title into the learning page.
+  for (let attempt = 0; attempt < 15; attempt += 1) {
+    try {
+      const tab = await getTab(source.id);
+      if (!tab) throw new AiError('YouTube 页面已关闭。');
+      const reply = z
+        .object({ ok: z.literal(true), data: videoSchema })
+        .safeParse(await chrome.tabs.sendMessage(source.id, { type: 'video:get', tabId: source.id }));
+      if (!reply.success || !(reply.data.data.duration > 0))
+        throw new AiError('YouTube 页面还在加载视频。');
+      return await openLearningFromTab(tab);
+    } catch (error) {
+      failure = error;
+      if (error instanceof AiError && error.message === 'YouTube 页面已关闭。') break;
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+    }
+  }
+  throw failure instanceof AiError
+    ? failure
+    : new AiError('YouTube 页面没有响应，请在该页面点「旁听 AI」打开。');
+}

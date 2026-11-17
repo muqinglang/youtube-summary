@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="dark" />
+    <title>学习中心 · 旁听</title>
+    <link rel="icon" href="icons/32.png" />
+    <link rel="stylesheet" href="center.css" />
+    <script defer src="center.js"></script>
+  </head>
+  <body>
+    <header class="center-top">
+      <img src="icons/32.png" width="28" height="28" alt="" />
+      <h1>学习中心</h1>
+    </header>
+    <div class="center-body">
+      <nav class="center-nav" aria-label="学习中心">
+        <a href="#favorites" aria-current="page">收藏视频 <small id="favorites-badge"></small></a>
+      </nav>
+      <main id="favorites" class="center-section" aria-labelledby="favorites-title">
+        <div class="section-head">
+          <h2 id="favorites-title">收藏视频</h2>
+          <span id="favorites-count" class="muted"></span>
+          <label for="favorites-search" class="sr-only">搜索收藏的视频</label
+          ><input id="favorites-search" type="search" placeholder="搜索标题或频道" />
+        </div>
+        <div id="favorites-list" class="video-grid"></div>
+        <div id="favorites-empty" class="empty" hidden>
+          <h3>还没有收藏的视频</h3>
+          <p>在学习页标题旁点 ☆，看过的视频就会收在这里，换台电脑登录同一账号也能看到。</p>
+        </div>
+        <p id="favorites-nomatch" class="muted" hidden>没有标题或频道匹配的视频。</p>
+      </main>
+    </div>
+  </body>
+</html>

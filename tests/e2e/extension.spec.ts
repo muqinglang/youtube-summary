@@ -146,7 +146,13 @@ test.beforeAll(async () => {
     headless: true,
     viewport: { width: 1440, height: 1000 },
     acceptDownloads: true,
-    args: ['--disable-extensions-except=' + extension, '--load-extension=' + extension],
+    args: [
+      '--disable-extensions-except=' + extension,
+      '--load-extension=' + extension,
+      // Everything this suite talks to is local. A system proxy (Fiddler, say) would sit between
+      // the browser and the mock provider and swallow cancelled requests.
+      '--no-proxy-server',
+    ],
   });
   context.on('page', (page) => page.on('pageerror', (error) => browserErrors.push(error.message)));
   context.on('requestfailed', (request) =>
@@ -842,6 +848,48 @@ test('choosing AI without a configured key opens settings and sends nothing', as
   await expect(panel.locator('#notice')).toContainText('Key');
   await expect(panel.locator('#engine-google')).toHaveAttribute('aria-selected', 'true');
   expect(provider.calls).toHaveLength(beforeCalls);
+  expect(browserErrors).toEqual([]);
+});
+
+test('a starred video shows in the learning center, opens from there, and can be unstarred', async () => {
+  await learning.close();
+  await openLearning();
+  await learning.locator('#favorite').click();
+  await expect(learning.locator('#favorite')).toHaveAttribute('aria-pressed', 'true');
+
+  // Thumbnails come from YouTube's image host; the test serves a blank so nothing leaves the machine.
+  await context.route('https://i.ytimg.com/**', (route) => route.fulfill({ status: 204 }));
+  const center = await context.newPage();
+  await center.goto(new URL('center.html', learning.url()).href);
+  await expect(center.locator('.video-card')).toHaveCount(1);
+  await expect(center.locator('.video-title')).toHaveText(VIDEO_TITLE);
+  await expect(center.locator('#favorites-badge')).toHaveText('1');
+
+  // The YouTube tab for this video is still open, so the center reuses it rather than opening
+  // another. (A brand-new tab cannot be tested here: its first load escapes the network mock.)
+  await learning.close();
+  const pagesBefore = context.pages().length;
+  await center.locator('.video-open').click();
+  await expect
+    .poll(() => learningPages().length, { timeout: 30_000 })
+    .toBe(1);
+  learning = learningPages()[0]!;
+  expect(context.pages().length).toBe(pagesBefore + 1);
+  panel = learning.frameLocator('#study-panel');
+  embed = learning.frameLocator('#player');
+  await expect(learning.locator('#lesson-title')).toHaveText(VIDEO_TITLE);
+  await expect(learning.locator('#favorite')).toHaveAttribute('aria-pressed', 'true');
+
+  await center.bringToFront();
+  await center.locator('.video-card .text-btn', { hasText: '取消收藏' }).click();
+  await expect(center.locator('.video-card')).toContainText('已取消收藏');
+  await center.locator('.video-card .text-btn', { hasText: '撤销' }).click();
+  await expect(center.locator('.video-card .text-btn')).toHaveText('取消收藏');
+  await center.locator('.video-card .text-btn').click();
+  await center.reload();
+  await expect(center.locator('#favorites-empty')).toBeVisible();
+  // The learning page's star follows a change made elsewhere only on its next load.
+  await center.close();
   expect(browserErrors).toEqual([]);
 });
 

@@ -1,5 +1,6 @@
 import type { Clip } from '../shared/types';
 import { clearCache } from './cache';
+import { send } from './runtime';
 
 /**
  * Clips are the user's own writing, so they live under their own prefix and are never evicted.
@@ -35,6 +36,15 @@ export interface Cloud {
   /** False when the account already holds a newer copy. */
   put(key: string, value: unknown, updatedAt: number): Promise<boolean>;
 }
+
+/** The account's copy, reached through the worker, which holds the session. */
+export const accountCloud: Cloud = {
+  get: (key) => send({ type: 'sync:get', key }),
+  put: (key, value, updatedAt) => send({ type: 'sync:put', key, value, updatedAt }),
+};
+
+/** Everything on this machine that is a copy of one account's own data. */
+const ACCOUNT_PREFIXES = [PREFIX, 'favorites:'];
 
 function key(videoId: string): string {
   return `${PREFIX}${videoId}`;
@@ -274,7 +284,9 @@ export async function claimLocalCopy(userId: string): Promise<void> {
     // account if switching accounts on one machine turns out to be common.
     const names = await chrome.storage.local.getKeys();
     await Promise.all([
-      chrome.storage.local.remove(names.filter((name) => name.startsWith(PREFIX))),
+      chrome.storage.local.remove(
+        names.filter((name) => ACCOUNT_PREFIXES.some((prefix) => name.startsWith(prefix))),
+      ),
       clearCache(),
     ]);
   }

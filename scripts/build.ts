@@ -50,6 +50,7 @@ await build({
     content: 'src/content/index.ts',
     page: 'src/content/page.ts',
     learn: 'src/ui/learn.ts',
+    center: 'src/ui/center.ts',
   },
   format: 'iife',
 });

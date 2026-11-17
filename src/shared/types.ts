@@ -299,6 +299,7 @@ export interface AccountSummary {
 
 export type RuntimeRequest =
   | { type: 'learning:open' }
+  | { type: 'learning:openVideo'; videoId: string }
   | { type: 'tab:id' }
   | { type: 'settings:get' }
   | { type: 'settings:save'; settings: Partial<Settings> }

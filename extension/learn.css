@@ -124,6 +124,16 @@ h1 {
 .icon-btn:hover {
   color: var(--gold);
 }
+a.icon-btn {
+  background: #232527;
+  border: 1px solid #343739;
+}
+.favorite-btn[aria-pressed='true'] {
+  color: var(--gold);
+}
+.favorite-btn[aria-pressed='true'] path {
+  fill: currentColor;
+}
 .icon-btn svg {
   display: block;
 }

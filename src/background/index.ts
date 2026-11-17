@@ -16,7 +16,13 @@ import {
   saveSettings,
 } from './settings';
 import { videoSchema } from './validation';
-import { ensureEmbedIdentity, openLearningFromSender, openLearningFromTab } from './learning';
+import {
+  ensureEmbedIdentity,
+  openLearningForVideo,
+  openLearningFromSender,
+  openLearningFromTab,
+  youtubeVideoId,
+} from './learning';
 import { observeCaptionRequests, transcriptFromObserved, withObservedCaptions } from './captions';
 import type { AiRequest, AiResult, Reply, RuntimeRequest } from '../shared/types';
 
@@ -218,6 +224,8 @@ async function dispatch(
         controller.signal,
       );
     }
+    case 'learning:openVideo':
+      return openLearningForVideo(request.videoId);
     case 'sync:get':
       return (await accountItems(request.key)).getItem(
         request.key,
@@ -320,6 +328,12 @@ chrome.runtime.onConnect.addListener((port) => {
 
 chrome.action.onClicked.addListener((tab) => {
   if (tab.id === undefined) return;
+  // Away from a YouTube video there is nothing to open a learning page for, so the icon opens
+  // the learning center instead.
+  if (!youtubeVideoId(tab.pendingUrl ?? tab.url)) {
+    void chrome.tabs.create({ url: chrome.runtime.getURL('center.html') });
+    return;
+  }
   const tabId = tab.id;
   void chrome.tabs
     .get(tabId)

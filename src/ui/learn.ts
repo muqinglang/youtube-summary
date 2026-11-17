@@ -3,6 +3,8 @@ import { formatTime } from '../core/transcript';
 import { videoInfoSchema } from '../content/protocol';
 import type { LearningPreferences, RuntimeRequest, Transcript, VideoInfo } from '../shared/types';
 import { element as $, errorMessage } from './dom';
+import { isSaved, setFavorite, syncFavorites } from './favorites';
+import { accountCloud } from './notes';
 import { send } from './runtime';
 import { YoutubePlayer } from './youtube-player';
 
@@ -248,6 +250,25 @@ async function request(request: RuntimeRequest): Promise<unknown> {
   return null;
 }
 
+function paintFavorite(saved: boolean) {
+  const button = $('#favorite');
+  button.setAttribute('aria-pressed', String(saved));
+  const label = saved ? '已收藏，点击取消' : '收藏这个视频';
+  button.title = label;
+  button.setAttribute('aria-label', label);
+}
+
+async function toggleFavorite() {
+  const saved = !(await isSaved(videoId));
+  await setFavorite(
+    { id: videoId, title: video?.title ?? '', author: video?.author ?? '' },
+    saved,
+  );
+  paintFavorite(saved);
+  // Already kept here; the account catches up now, or on the next sync if this fails.
+  void syncFavorites(accountCloud).catch(() => undefined);
+}
+
 function on(selector: string, handler: () => void | Promise<unknown>, event = 'click') {
   $(selector).addEventListener(event, () => {
     Promise.resolve()
@@ -410,6 +431,12 @@ async function initialize() {
   });
   on('#settings', () => panelAction('settings'));
   on('#guide', () => panelAction('guide'));
+  on('#favorite', toggleFavorite);
+  // This machine's answer paints at once; the account's, if it differs, a moment later.
+  void isSaved(videoId).then(paintFavorite);
+  void syncFavorites(accountCloud)
+    .then((list) => paintFavorite(list.some((entry) => entry.videoId === videoId)))
+    .catch(() => undefined);
 
   // A word here is as good a place to ask about as one in the list beside it.
   $('#original').addEventListener('click', (event) => {
