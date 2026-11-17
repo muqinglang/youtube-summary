@@ -13,7 +13,7 @@
     <section id="sign-in-gate" class="sign-in-gate" aria-labelledby="sign-in-title">
       <span class="brand-mark">s.</span>
       <h1 id="sign-in-title">登录旁听，开始学习</h1>
-      <p>笔记、术语和总结都存进你的账号。换台电脑、重装扩展，打开同一个视频，内容都还在。</p>
+      <p>笔记和术语都存进你的账号。换台电脑、重装扩展，打开同一个视频，内容都还在。</p>
       <button type="button" class="button primary google-signin" id="sign-in">
         <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
           <path
@@ -77,24 +77,6 @@
         aria-selected="true"
       >
         字幕 <small id="cue-count">0</small></button
-      ><button
-        id="tab-chapters"
-        role="tab"
-        data-tab="chapters"
-        aria-controls="view-chapters"
-        aria-selected="false"
-        tabindex="-1"
-      >
-        章节</button
-      ><button
-        id="tab-summary"
-        role="tab"
-        data-tab="summary"
-        aria-controls="view-summary"
-        aria-selected="false"
-        tabindex="-1"
-      >
-        总结</button
       ><button
         id="tab-chat"
         role="tab"
@@ -211,44 +193,6 @@
         </div>
         <div class="transcript-footer"><span id="caption-range"></span></div>
       </section>
-      <section
-        id="view-chapters"
-        class="view"
-        role="tabpanel"
-        aria-labelledby="tab-chapters"
-        hidden
-      >
-        <div class="view-tools chapter-heading">
-          <span id="chapter-source">章节导航</span>
-          <span class="chapter-heading-actions"
-            ><button
-              id="skip-filler"
-              class="text-button"
-              aria-pressed="false"
-              title="自动跳过信息密度低的段落"
-              hidden
-            >
-              只看干货</button
-            ><button id="chapter-outline-btn" class="text-button" data-generate-outline hidden>
-              生成 AI 目录</button
-            ><span id="chapter-count">0 章</span></span
-          >
-        </div>
-        <div id="chapter-verdict" class="verdict" hidden></div>
-        <div
-          id="chapter-list"
-          class="scroll chapter-list"
-          tabindex="0"
-          aria-label="章节列表"
-          hidden
-        ></div>
-        <div id="chapter-empty" class="scroll empty" tabindex="0">
-          <div class="empty-mark">☰</div>
-          <h2>生成内容目录</h2>
-          <p>像书本目录一样，把整段视频按内容小结成带时间点的章节，点标题即可回看。</p>
-          <button class="button" data-generate-outline>生成内容目录</button>
-        </div>
-      </section>
       <section id="view-guide" class="view" role="tabpanel" aria-labelledby="tab-guide" hidden>
         <div class="view-tools">
           <span>AI 依据字幕提出，点「答案」展开</span
@@ -314,23 +258,6 @@
             在字幕区点「存为笔记」，或选中一段文字后存下来。每条都带时间点和译文，可以写下自己的想法，随笔记一起导出。
           </p>
           <button class="button" data-tab="transcript">回到字幕</button>
-        </div>
-      </section>
-      <section id="view-summary" class="view" role="tabpanel" aria-labelledby="tab-summary" hidden>
-        <div class="view-tools">
-          <span>按章节整理，每条都能点回原片</span
-          ><button id="prompt-open" class="button small">自定义 Prompt</button>
-        </div>
-        <div class="scroll summary-scroll">
-          <div id="summary-content" class="empty">
-            <div class="empty-mark cat-mark"></div>
-            <h2>把整片视频，读成一页笔记</h2>
-            <p>按章节整理观点、案例和可执行建议，每条都带时间点，点一下回到原片核对。</p>
-          </div>
-          <button class="button primary wide" id="summarize-btn">生成视频总结</button>
-          <p class="muted center" id="summary-disclaimer">
-            只依据这段视频的字幕；想换个侧重点，先改 Prompt。
-          </p>
         </div>
       </section>
       <section id="view-chat" class="view" role="tabpanel" aria-labelledby="tab-chat" hidden>
@@ -468,17 +395,9 @@
             </button>
             <p id="export-subtitles-status" class="export-status" aria-live="polite" hidden></p>
           </section>
-          <h3 class="export-heading">笔记与总结</h3>
-          <button data-export="pdf">
-            <b>PDF</b><span>PDF<small>可搜索、可复制的中文排版</small></span></button
-          ><button data-export="xmind">
-            <b>XM</b><span>XMind<small>可继续编辑的思维导图</small></span></button
-          ><button data-export="markdown">
-            <b>MD</b><span>Markdown<small>文本笔记与时间点</small></span></button
-          ><button data-export="clips">
-            <b>✎</b><span>我的笔记<small>你留下的句子与想法</small></span></button
-          ><button data-export="print">
-            <b>⎙</b><span>打印<small>打开排版页并调用打印</small></span>
+          <h3 class="export-heading">笔记</h3>
+          <button data-export="clips">
+            <b>✎</b><span>我的笔记<small>你留下的句子与想法，Markdown</small></span>
           </button>
         </div>
       </div>
@@ -497,7 +416,7 @@
           <span>已登录 <b id="account-email"></b></span
           ><button type="button" class="text-button" id="account-signout">退出登录</button>
         </div>
-        <p class="hint">笔记、术语和总结都保存在这个账号里，退出登录不会删除任何内容。</p>
+        <p class="hint">笔记和术语都保存在这个账号里，退出登录不会删除任何内容。</p>
         <div id="mode-toggle" class="mode-toggle" role="group" aria-label="运行方式">
           <button type="button" id="mode-byok" class="engine-tab" aria-selected="true">
             用自己的 Key</button
@@ -545,31 +464,6 @@
       </form>
       <div class="settings-cache">
         <span>本地学习缓存</span><button class="text-button" id="clear-cache">清除缓存</button>
-      </div>
-    </dialog>
-    <dialog id="prompt-dialog" aria-labelledby="prompt-title">
-      <header>
-        <div>
-          <p class="eyebrow">让总结更懂你</p>
-          <h2 id="prompt-title">自定义总结 Prompt</h2>
-        </div>
-        <button class="icon-button" data-close="prompt-dialog" aria-label="关闭 Prompt">×</button>
-      </header>
-      <div class="prompt-presets">
-        <button class="button small" data-preset="learn">深度学习</button
-        ><button class="button small" data-preset="quick">快速概览</button
-        ><button class="button small" data-preset="action">行动清单</button
-        ><button class="button small" data-preset="claims">观点与依据</button
-        ><button class="button small" data-preset="facts">数字与事实</button>
-      </div>
-      <label for="prompt-text">你想看到什么样的总结</label
-      ><textarea id="prompt-text" rows="8" maxlength="8000"></textarea>
-      <p class="hint">
-        写清楚重点放在哪、写给谁看、想要多详细。章节划分和时间点不受影响，改的是总结的内容和写法。
-      </p>
-      <div class="dialog-actions">
-        <button class="text-button" data-preset="learn">恢复默认</button
-        ><button class="button primary" id="save-prompt">保存 Prompt</button>
       </div>
     </dialog>
     <dialog id="guide-dialog" aria-labelledby="guide-title">

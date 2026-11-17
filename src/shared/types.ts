@@ -320,18 +320,10 @@ export type RuntimeRequest =
       /** Lets the worker read the captions from the player's own URL if the page cannot. */
       videoId?: string;
     }
-  | { type: 'player:command'; tabId: number; command: PlayerCommand }
-  | { type: 'export:print'; video: VideoInfo; summary: Summary; prompt: string };
+  | { type: 'player:command'; tabId: number; command: PlayerCommand };
 
 export type RuntimeEvent =
   | { type: 'video:update'; tabId: number; video: VideoInfo }
   | { type: 'ai:progress'; progress: JobProgress };
 
 export type Reply<T> = { ok: true; data: T } | { ok: false; error: string };
-
-export interface ExportDocument {
-  video: VideoInfo;
-  summary: Summary;
-  prompt: string;
-  createdAt: string;
-}

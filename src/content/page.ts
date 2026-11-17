@@ -4,7 +4,6 @@ import { parseTranscript } from '../core/transcript';
 import { installCaptionCapture } from './caption-capture';
 import { readNativeTranscript } from './native-transcript';
 import { captionsViaPlayer, type CaptionPlayer } from './player-captions';
-import { extractVideoChapters } from './chapters';
 import {
   parsePageRequest,
   parsePlayerResponse,
@@ -57,21 +56,12 @@ function getSnapshot(): { id: string; data: PlayerSnapshot | null } {
     .filter((value): value is PlayerSnapshot => value !== null);
   const data = candidates.find((value) => value.tracks.length) || candidates[0];
   const previous = lastSnapshot?.id === id ? lastSnapshot.data : undefined;
-  const descriptionChapters = candidates.find((value) => value.chapters.length)?.chapters || [];
-  const nativeChapters = data
-    ? extractVideoChapters(pageWindow.ytInitialData, id, data.duration)
-    : [];
   if (data)
     lastSnapshot = {
       id,
       data: {
         ...data,
         tracks: data.tracks.length ? data.tracks : previous?.tracks || [],
-        chapters: nativeChapters.length
-          ? nativeChapters
-          : descriptionChapters.length
-            ? descriptionChapters
-            : previous?.chapters || [],
       },
     };
   else if (!previous) lastSnapshot = undefined;
@@ -102,7 +92,6 @@ function getVideo(): VideoInfo {
         : 0,
     paused: advertising || (video?.paused ?? true),
     tracks: data?.tracks.map(({ baseUrl: _baseUrl, ...track }) => track) || previous?.tracks || [],
-    chapters: data?.chapters || previous?.chapters || [],
   };
   if (!advertising) lastContentVideo = result;
   return result;

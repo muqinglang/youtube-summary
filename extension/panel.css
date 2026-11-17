@@ -607,85 +607,10 @@ textarea {
   font-size: 12px;
   color: var(--muted);
 }
-.chapter-heading {
-  border-bottom: 1px solid #24292b;
-}
 .chapter-heading-actions {
   display: flex;
   align-items: center;
   gap: 12px;
-}
-#chapter-outline-btn {
-  font-size: 12px;
-  color: var(--accent);
-}
-#chapter-count {
-  font-variant-numeric: tabular-nums;
-}
-.chapter-list {
-  padding: 8px 10px 18px;
-}
-.chapter-card {
-  display: grid;
-  grid-template-columns: 24px minmax(0, 1fr) auto;
-  gap: 12px;
-  align-items: start;
-  width: 100%;
-  padding: 14px 12px;
-  border: 1px solid transparent;
-  border-radius: 9px;
-  margin-bottom: 6px;
-  text-align: left;
-}
-.chapter-card:hover {
-  background: var(--surface);
-}
-.chapter-number,
-.chapter-card time {
-  color: var(--muted);
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  padding-top: 1px;
-}
-.chapter-main {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  min-width: 0;
-}
-.chapter-title {
-  font-size: 14px;
-  font-weight: 600;
-  line-height: 1.55;
-  overflow-wrap: anywhere;
-}
-.chapter-points {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.chapter-points span {
-  position: relative;
-  padding-left: 12px;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--muted);
-  overflow-wrap: anywhere;
-}
-.chapter-points span::before {
-  content: '·';
-  position: absolute;
-  left: 3px;
-}
-.chapter-card[aria-current='true'] {
-  border-color: #4c472f;
-  border-left: 3px solid var(--accent);
-  padding-left: 11px;
-  background: #26261f;
-}
-.chapter-card[aria-current='true'] .chapter-number,
-.chapter-card[aria-current='true'] .chapter-title {
-  color: var(--accent);
 }
 .notes-list {
   padding: 10px 14px 20px;
@@ -888,59 +813,6 @@ textarea {
   overflow-wrap: anywhere;
 }
 
-.verdict {
-  flex: none;
-  margin: 12px 14px 4px;
-  padding: 12px 14px;
-  border: 1px solid #4c472f;
-  border-radius: 10px;
-  background: #24241d;
-}
-.verdict-density {
-  margin-bottom: 8px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--accent);
-  font-variant-numeric: tabular-nums;
-}
-/* Flex rather than an inline label, so a wrapped value hangs beside its label instead of
-   sliding back underneath it. */
-.verdict-row {
-  display: flex;
-  gap: 8px;
-  font-size: 12px;
-  line-height: 1.9;
-  color: var(--text);
-  overflow-wrap: anywhere;
-}
-.verdict-row > span {
-  flex: none;
-  width: 4.4em;
-  color: var(--muted);
-}
-
-.chapter-tag {
-  align-self: flex-start;
-  margin-top: 5px;
-  padding: 1px 7px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  font-size: 12px;
-  color: var(--muted);
-}
-/* Dimmed rather than hidden: the viewer should still see what 「只看干货」 will skip. */
-.chapter-card[data-filler='true'] .chapter-title,
-.chapter-card[data-filler='true'] time {
-  opacity: 0.55;
-}
-.chapter-card[data-filler='true'] .chapter-tag {
-  color: #8a7f5c;
-  border-color: #4c472f;
-}
-#skip-filler[aria-pressed='true'] {
-  color: var(--accent);
-}
-
 /* ---- Guided questions ----------------------------------------------------
    Answers stay collapsed: hunting for one while watching is the point, so
    revealing it is a separate, deliberate click from jumping to the video. */
@@ -1021,9 +893,6 @@ textarea {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
-.summary-scroll {
-  padding: 0 20px 20px;
-}
 .empty {
   text-align: center;
   padding: 30px 15px;
@@ -1055,68 +924,6 @@ textarea {
 .empty .button {
   margin-top: 9px;
   font-size: 12px;
-}
-.summary-title {
-  font-size: 23px;
-  font-weight: 600;
-  line-height: 1.65;
-  letter-spacing: -0.5px;
-  margin: 10px 0 17px;
-}
-.summary-overview {
-  font-size: 13px;
-  color: #c0c7c4;
-  line-height: 1.95;
-  margin-bottom: 23px;
-  white-space: pre-line;
-}
-.result-badge {
-  font-size: 12px;
-  color: var(--accent);
-  border: 1px solid #4d452e;
-  background: #262319;
-  border-radius: 4px;
-  padding: 3px 7px;
-}
-.section-card {
-  border: 1px solid #303638;
-  background: var(--surface);
-  border-radius: 9px;
-  padding: 15px;
-  margin: 13px 0;
-}
-.section-card h3 {
-  font-size: 14px;
-  margin-bottom: 10px;
-}
-.section-card ul {
-  padding-left: 18px;
-  margin: 7px 0 0;
-}
-.section-card li {
-  font-size: 12px;
-  color: #b7c0bc;
-  line-height: 1.9;
-  margin-bottom: 6px;
-  white-space: pre-line;
-}
-.section-time {
-  color: var(--accent);
-  font-size: 12px;
-  margin-bottom: 9px;
-}
-.section-time:hover {
-  text-decoration: underline;
-}
-.takeaways h3 {
-  font-size: 14px;
-  margin: 23px 0 10px;
-}
-.takeaways ol {
-  padding-left: 21px;
-  color: #c0c7c4;
-  font-size: 12px;
-  line-height: 1.95;
 }
 .muted {
   color: var(--muted);
@@ -2184,11 +1991,6 @@ dialog .text-button {
   margin-top: 20px;
   padding-top: 14px;
   color: var(--muted);
-}
-.prompt-presets {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
 }
 .guide-copy {
   font-size: 13px;

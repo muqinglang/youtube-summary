@@ -8,19 +8,15 @@ import {
   type FrameLocator,
   type Page,
 } from '@playwright/test';
-import { strFromU8, unzipSync } from 'fflate';
 import { PDFDocument } from 'pdf-lib';
 import {
   actionBarFixture,
   browserExecutable,
   CAPTIONS,
-  CHAPTERS,
-  CUSTOM_PROMPT,
   IMPORTED_SRT,
   providerTransportScript,
   silentMedia,
   startProvider,
-  SUMMARY,
   VIDEO_ID,
   VIDEO_TITLE,
   VIDEO_URL,
@@ -178,7 +174,6 @@ test.beforeAll(async () => {
                 title: FALLBACK_TITLE,
                 nativeTranscript: true,
                 lateTracks: true,
-                chapters: false,
               })
             : youtubeFixture(),
       });
@@ -259,7 +254,7 @@ test.afterEach(async ({}, testInfo) => {
 });
 
 // eslint-disable-next-line no-empty-pattern
-test('independent learning page: source untouched, embedded playback, real API, summary, translation, Q&A and exports', async ({}, testInfo) => {
+test('independent learning page: source untouched, embedded playback, real API, translation, Q&A and exports', async ({}, testInfo) => {
   const launcher = source.getByRole('button', { name: '打开旁听学习页面' });
   await expect(source.locator('#sidenote-launcher')).toHaveCount(1);
   await expect(
@@ -286,77 +281,19 @@ test('independent learning page: source untouched, embedded playback, real API, 
   expect(await panel.getByRole('tab').evaluateAll((tabs) => tabs.map((tab) => tab.id))).toEqual([
     'tab-guide',
     'tab-transcript',
-    'tab-chapters',
-    'tab-summary',
     'tab-chat',
   ]);
   await panel.locator('#tab-transcript').focus();
   await learning.keyboard.press('ArrowRight');
-  await expect(panel.locator('#tab-chapters')).toBeFocused();
-  await expect(panel.locator('#tab-chapters')).toHaveAttribute('aria-selected', 'true');
-  await expect(panel.locator('#view-chapters')).toBeVisible();
+  await expect(panel.locator('#tab-chat')).toBeFocused();
+  await expect(panel.locator('#tab-chat')).toHaveAttribute('aria-selected', 'true');
+  await expect(panel.locator('#view-chat')).toBeVisible();
   await expect(panel.locator('#view-transcript')).toBeHidden();
-  await expect(panel.locator('.chapter-card')).toHaveCount(CHAPTERS.length);
-  await expect(panel.locator('#chapter-count')).toHaveText('3 章');
-  for (const [index, chapter] of CHAPTERS.entries())
-    await expect(panel.locator('.chapter-card').nth(index)).toContainText(chapter.title);
-  await expect(panel.locator('#chapter-empty')).not.toBeVisible();
-  await expect(panel.locator('#chapter-source')).toContainText('视频原生章节');
-  await panel.locator('.chapter-card').nth(2).focus();
-  await learning.keyboard.press('Enter');
-  await expect
-    .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
-    .toBeCloseTo(35, 0);
-  await expect(panel.locator('.chapter-card').nth(2)).toHaveAttribute('aria-current', 'true');
-  await expect(panel.locator('.chapter-card').nth(2)).toBeFocused();
-  await expect(learning.locator('#original')).toContainText('学以致用');
-  await panel.locator('.chapter-card').nth(1).click();
-  await expect
-    .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
-    .toBeCloseTo(20, 0);
-  await expect(panel.locator('.chapter-card').nth(1)).toHaveAttribute('aria-current', 'true');
   await expect(embed.locator('#native-captions')).toBeHidden();
   await expect.poll(captionCommands).toEqual([
     { func: 'unloadModule', args: ['captions'] },
     { func: 'unloadModule', args: ['captions'] },
   ]);
-  // The real source metadata bridge supplies a longer native chapter list for scroll coverage.
-  await source.evaluate((videoId) => {
-    (window as Window & { ytInitialData?: unknown }).ytInitialData = {
-      currentVideoEndpoint: { watchEndpoint: { videoId } },
-      playerOverlays: {
-        chapters: Array.from({ length: 57 }, (_, index) => ({
-          chapterRenderer: {
-            title: { simpleText: `滚动章节 ${index + 1}` },
-            timeRangeStartMillis: index * 750,
-          },
-        })),
-      },
-    };
-  }, VIDEO_ID);
-  await expect(panel.locator('.chapter-card')).toHaveCount(57);
-  await expect(panel.locator('#chapter-count')).toHaveText('57 章');
-  await panel.locator('.chapter-card').last().scrollIntoViewIfNeeded();
-  await panel.locator('.chapter-card').last().focus();
-  await learning.keyboard.press('Enter');
-  await expect
-    .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
-    .toBeCloseTo(42, 0);
-  await expect(panel.locator('.chapter-card').last()).toHaveAttribute('aria-current', 'true');
-  await expect(panel.locator('.chapter-card').last()).toBeFocused();
-  await panel.locator('#chapter-list').evaluate((list) => {
-    list.scrollTop = 0;
-  });
-  await panel.locator('#tab-transcript').click();
-  await panel.locator('#tab-chapters').click();
-  await expect
-    .poll(() => panel.locator('#chapter-list').evaluate((list) => list.scrollTop))
-    .toBeGreaterThan(0);
-  await learning.screenshot({ path: testInfo.outputPath('learning-57-chapters.png') });
-  await source.evaluate(() => {
-    delete (window as Window & { ytInitialData?: unknown }).ytInitialData;
-  });
-  await expect(panel.locator('.chapter-card')).toHaveCount(CHAPTERS.length);
   await expectDesktopTheater();
   await expect(
     learning.locator(
@@ -413,18 +350,6 @@ test('independent learning page: source untouched, embedded playback, real API, 
     endpoint: 'https://api.openai.com/v1/chat/completions',
   });
   expect(await source.locator('body').innerText()).not.toContain('sidenote-test-key');
-
-  await panel.locator('#tab-summary').click();
-  await panel.locator('#prompt-open').click();
-  await panel.locator('#prompt-text').fill(CUSTOM_PROMPT);
-  await panel.locator('#save-prompt').click();
-  await panel.locator('#summarize-btn').click();
-  await expect(panel.locator('.summary-title')).toHaveText(SUMMARY.title);
-  expect(
-    provider.calls.some(
-      (call) => call.data.userPreferences === CUSTOM_PROMPT && call.data.sourceCues?.length === 4,
-    ),
-  ).toBe(true);
 
   await panel.locator('#tab-transcript').click();
   await openSubtitleSettings();
@@ -552,24 +477,13 @@ test('independent learning page: source untouched, embedded playback, real API, 
     .toBeCloseTo(20, 0);
   await expect(learning.locator('#translated')).toContainText('Check evidence before deciding.');
 
+  // The subtitle PDF is generated by the extension itself and downloads like the other formats.
   await panel.locator('#export-open').click();
-  const downloading = learning.waitForEvent('download');
-  await panel.locator('[data-export="xmind"]').click();
-  const download = await downloading;
-  expect(download.suggestedFilename()).toMatch(/\.xmind$/);
-  const xmindPath = testInfo.outputPath('export.xmind');
-  await download.saveAs(xmindPath);
-  const archive = unzipSync(await readFile(xmindPath));
-  expect(strFromU8(archive['content.json']!)).toContain(SUMMARY.title);
-  // The exported map must carry the summary substance, not just chapter labels.
-  expect(strFromU8(archive['content.json']!)).toContain(SUMMARY.sections[0]!.points[0]!);
-  expect(strFromU8(archive['content.json']!)).toContain(SUMMARY.takeaways[0]!);
-  // PDF is generated by the extension itself now, so it downloads like the other formats.
-  await panel.locator('#export-open').click();
+  await panel.getByRole('radio', { name: 'PDF' }).check();
   const pdfDownloading = learning.waitForEvent('download');
-  await panel.locator('[data-export="pdf"]').click();
+  await panel.locator('#export-subtitles').click();
   const pdfDownload = await pdfDownloading;
-  expect(pdfDownload.suggestedFilename()).toMatch(/\.pdf$/);
+  expect(pdfDownload.suggestedFilename()).toMatch(/字幕\.pdf$/);
   const pdfPath = testInfo.outputPath('export.pdf');
   await pdfDownload.saveAs(pdfPath);
   const pdfBytes = await readFile(pdfPath);
@@ -582,27 +496,12 @@ test('independent learning page: source untouched, embedded playback, real API, 
   );
   expect(flattened).toContain('/ToUnicode');
   expect(flattened).toContain('/Identity-H');
-
-  await panel.locator('#export-open').click();
-  const opening = context.waitForEvent('page');
-  await panel.locator('[data-export="print"]').click();
-  const printPage = await opening;
-  await expect(printPage.locator('#document')).toContainText(SUMMARY.title);
-  await expect(printPage.locator('#document')).toContainText(CUSTOM_PROMPT);
-  await expect(printPage.locator('#print-button')).toBeEnabled();
-  await expect(printPage.locator('#pdf-button')).toBeEnabled();
-  await printPage.close();
-  await panel.locator('#tab-summary').click();
-  await learning.screenshot({ path: testInfo.outputPath('learning-summary.png'), fullPage: true });
-  await panel.locator('#tab-chapters').click();
-  await learning.screenshot({ path: testInfo.outputPath('learning-chapters-1440.png') });
+  await learning.screenshot({ path: testInfo.outputPath('learning-1440.png') });
   await learning.setViewportSize({ width: 1920, height: 1080 });
   await expectDesktopTheater();
-  await learning.screenshot({ path: testInfo.outputPath('learning-chapters-1920.png') });
+  await learning.screenshot({ path: testInfo.outputPath('learning-1920.png') });
   await learning.setViewportSize({ width: 390, height: 844 });
   await expect(learning.locator('#lesson-title')).toBeVisible();
-  // A summary exists by now, so the tab shows its chapters rather than the native ones.
-  await expect(panel.locator('.chapter-card')).toHaveCount(SUMMARY.sections.length);
   expect(
     await learning.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
   ).toBe(true);
@@ -611,7 +510,6 @@ test('independent learning page: source untouched, embedded playback, real API, 
     fullPage: true,
   });
   await learning.setViewportSize({ width: 1440, height: 1000 });
-  await panel.locator('#tab-summary').click();
   expect(browserErrors).toEqual([]);
 });
 
@@ -777,13 +675,9 @@ test('API errors and cancellation recover; imported captions remain honest; clos
   });
   await expect(panel.locator('#source-state')).toHaveText('已导入字幕');
   await expect(panel.locator('.cue')).toHaveCount(2);
-  // Imported subtitles export straight away; the note formats wait for a summary.
+  // Imported subtitles export straight away.
   await panel.locator('#export-open').click();
   await expect(panel.locator('#export-subtitles')).toBeEnabled();
-  await expect(panel.locator('[data-export="pdf"]')).toBeDisabled();
-  await panel.locator('#tab-summary').click();
-  await panel.locator('#summarize-btn').click();
-  await expect(panel.locator('.result-badge')).toHaveText('部分内容总结');
   await learning.close();
   await expect(source.locator('iframe')).toHaveCount(0);
   await expect(source.locator('html')).not.toHaveAttribute('data-sidenote-open');
@@ -887,10 +781,6 @@ test('empty timedtext and delayed tracks recover through the native modern trans
   await openLearning(FALLBACK_TITLE);
   await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
   await expect(panel.locator('.cue')).toHaveCount(4);
-  await panel.locator('#tab-chapters').click();
-  await expect(panel.locator('.chapter-card')).toHaveCount(0);
-  await expect(panel.locator('#chapter-empty')).toBeVisible();
-  await panel.locator('#tab-transcript').click();
   await expect(source.locator('#native-transcript')).toHaveAttribute(
     'visibility',
     'ENGAGEMENT_PANEL_VISIBILITY_EXPANDED',
@@ -919,21 +809,6 @@ test('empty timedtext and delayed tracks recover through the native modern trans
   expect(
     await source.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime),
   ).toBe(0);
-  await panel.locator('#tab-summary').click();
-  await panel.locator('#summarize-btn').click();
-  await expect(panel.locator('.result-badge')).toHaveText('部分内容总结');
-  await panel.locator('#tab-chapters').click();
-  await expect(panel.locator('.chapter-card')).toHaveCount(SUMMARY.sections.length);
-  await expect(panel.locator('#chapter-source')).toContainText('AI 总结章节');
-  await panel.locator('.chapter-card').first().click();
-  await expect
-    .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
-    .toBeCloseTo(0, 0);
-  await panel.locator('.chapter-card').nth(1).click();
-  await expect
-    .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
-    .toBeCloseTo(20, 0);
-  await expect(panel.locator('.chapter-card').nth(1)).toHaveAttribute('aria-current', 'true');
   expect(browserErrors).toEqual([]);
 });
 

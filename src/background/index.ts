@@ -15,10 +15,10 @@ import {
   saveSession,
   saveSettings,
 } from './settings';
-import { summarySchema, videoSchema } from './validation';
+import { videoSchema } from './validation';
 import { ensureEmbedIdentity, openLearningFromSender, openLearningFromTab } from './learning';
 import { observeCaptionRequests, transcriptFromObserved, withObservedCaptions } from './captions';
-import type { AiRequest, AiResult, ExportDocument, Reply, RuntimeRequest } from '../shared/types';
+import type { AiRequest, AiResult, Reply, RuntimeRequest } from '../shared/types';
 
 const jobs = new Map<string, { controller: AbortController; owner: object }>();
 const ready = restrictStorageAccess();
@@ -137,37 +137,6 @@ function readTranscript(
   );
 }
 
-async function exportPrint(
-  request: Extract<RuntimeRequest, { type: 'export:print' }>,
-): Promise<{ id: string }> {
-  const video = videoSchema.safeParse(request.video);
-  const summary = summarySchema.safeParse(request.summary);
-  if (
-    !video.success ||
-    !summary.success ||
-    typeof request.prompt !== 'string' ||
-    request.prompt.length > 8000
-  )
-    throw new AiError('导出内容无效，请先生成总结。');
-  const id = crypto.randomUUID();
-  const document: ExportDocument = {
-    video: video.data,
-    summary: summary.data,
-    prompt: request.prompt,
-    createdAt: new Date().toISOString(),
-  };
-  if (JSON.stringify(document).length > 400000) throw new AiError('导出文档过大，请减少总结长度。');
-  const stored = await chrome.storage.session.get('export:ids');
-  const previous = Array.isArray(stored['export:ids'])
-    ? stored['export:ids'].filter((value): value is string => typeof value === 'string')
-    : [];
-  const retained = previous.slice(-4);
-  await chrome.storage.session.remove(previous.slice(0, -4).map((value) => `export:${value}`));
-  await chrome.storage.session.set({ [`export:${id}`]: document, 'export:ids': [...retained, id] });
-  await chrome.tabs.create({ url: chrome.runtime.getURL(`export.html?id=${id}`) });
-  return { id };
-}
-
 /** The account's own notes and results. The panel names the item; only the worker holds the session. */
 async function accountItems(key: unknown): Promise<HostedClient> {
   if (typeof key !== 'string' || !ITEM_KEY.test(key)) throw new AiError('同步内容无效。');
@@ -277,8 +246,6 @@ async function dispatch(
       return sendToYoutube(request);
     case 'transcript:get':
       return readTranscript(request);
-    case 'export:print':
-      return exportPrint(request);
     default:
       throw new AiError('不支持此操作。');
   }

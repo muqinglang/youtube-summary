@@ -1,6 +1,5 @@
 import { z } from 'zod';
 import type { CaptionTrack, VideoInfo } from '../shared/types';
-import { chaptersFromDescription } from './chapters';
 
 export const REQUEST_CHANNEL = 'sidenote:page-request:v1';
 export const RESPONSE_CHANNEL = 'sidenote:page-response:v1';
@@ -58,15 +57,6 @@ export const videoInfoSchema: z.ZodType<VideoInfo> = z.object({
       }),
     )
     .max(500),
-  chapters: z
-    .array(
-      z.object({
-        title: z.string().min(1).max(500),
-        start: z.number().finite().min(0).max(604_800),
-      }),
-    )
-    .max(500)
-    .optional(),
 });
 
 export const captionResultSchema = z.object({
@@ -86,7 +76,6 @@ export interface PlayerSnapshot {
   duration: number;
   isLive: boolean;
   tracks: ResolvedCaptionTrack[];
-  chapters: NonNullable<VideoInfo['chapters']>;
 }
 
 function record(value: unknown): Record<string, unknown> {
@@ -185,6 +174,5 @@ export function parsePlayerResponse(value: unknown, currentVideoId: string): Pla
     duration: Number.isFinite(duration) && duration >= 0 ? duration : 0,
     isLive: details.isLiveContent === true,
     tracks,
-    chapters: chaptersFromDescription(string(details.shortDescription), duration),
   };
 }

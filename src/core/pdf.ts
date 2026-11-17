@@ -1,13 +1,7 @@
 import fontkit from '@pdf-lib/fontkit';
 import { PDFDocument, PDFString, rgb, type PDFFont, type PDFPage } from 'pdf-lib';
-import type { ExportDocument, VideoInfo } from '../shared/types';
-import {
-  createdLabel,
-  sourceUrl,
-  validateDocument,
-  validTime,
-  type SubtitleEntry,
-} from './exports';
+import type { VideoInfo } from '../shared/types';
+import { sourceUrl, type SubtitleEntry } from './exports';
 import { formatTime } from './transcript';
 
 // A4 at 72dpi, matching the print stylesheet's `@page { size: A4 }`.
@@ -19,7 +13,6 @@ const INK = rgb(0.125, 0.137, 0.149);
 const MUTED = rgb(0.325, 0.361, 0.38);
 const RULE = rgb(0.792, 0.827, 0.851);
 const LINK = rgb(0.192, 0.365, 0.471);
-const WASH = rgb(0.957, 0.969, 0.976);
 
 /** A line may not open with these, so a break before one is pushed back a token. */
 const NO_LINE_START = '。，、；：！？）〕］｝」』》〉】…—·%‰"\'’”,.;:!?)]}>';
@@ -187,46 +180,6 @@ class Writer {
     return this.y;
   }
 
-  bullet(raw: string, style: Style, indent: number): void {
-    const marker = 12;
-    const before = this.y;
-    this.text(raw, style, { indent: indent + marker });
-    this.page.drawCircle({
-      x: MARGIN.left + indent + 4,
-      y: before - style.lineHeight + style.size * 0.34,
-      size: 1.5,
-      color: MUTED,
-    });
-  }
-
-  block(raw: string, style: Style): void {
-    const text = this.clean(raw);
-    const lines = this.wrap(text, style.size, CONTENT_WIDTH - 24);
-    const height = lines.length * style.lineHeight + 18;
-    this.ensure(height);
-    this.page.drawRectangle({
-      x: MARGIN.left,
-      y: this.y - height,
-      width: CONTENT_WIDTH,
-      height,
-      color: WASH,
-      borderColor: RULE,
-      borderWidth: 0.6,
-    });
-    this.y -= 12;
-    for (const line of lines) {
-      this.y -= style.lineHeight;
-      this.page.drawText(line, {
-        x: MARGIN.left + 12,
-        y: this.y,
-        size: style.size,
-        font: this.font,
-        color: style.color ?? MUTED,
-      });
-    }
-    this.y -= 6;
-  }
-
   private annotate(x1: number, y1: number, x2: number, y2: number, uri: string): void {
     const annotation = this.pdf.context.obj({
       Type: 'Annot',
@@ -268,10 +221,7 @@ class Writer {
 const TITLE: Style = { size: 21, lineHeight: 29, bold: true };
 const BRAND: Style = { size: 8.5, lineHeight: 13, color: MUTED };
 const META: Style = { size: 9.5, lineHeight: 15, color: MUTED };
-const H2: Style = { size: 14, lineHeight: 22, bold: true };
-const H3: Style = { size: 11.5, lineHeight: 18, bold: true };
 const BODY: Style = { size: 10.5, lineHeight: 18 };
-const MONO: Style = { size: 9.5, lineHeight: 16, color: MUTED };
 const STAMP: Style = { size: 9.5, lineHeight: 18, color: LINK };
 
 function writeSource(writer: Writer, source: string | undefined): void {
@@ -282,71 +232,6 @@ function writeSource(writer: Writer, source: string | undefined): void {
   writer.row(META.lineHeight);
   const after = writer.inline('来源：', META, MARGIN.left);
   writer.inline(source, { ...META, color: LINK }, after, source);
-}
-
-/**
- * Renders the notes as a real PDF with selectable, searchable text. The browser print dialog is
- * the only other way an extension can produce a PDF, and it cannot be driven from script.
- */
-export async function buildPdf(doc: ExportDocument, options: PdfOptions): Promise<Uint8Array> {
-  validateDocument(doc);
-  const pdf = await PDFDocument.create();
-  pdf.registerFontkit(fontkit);
-  const font = await pdf.embedFont(options.font, { subset: true });
-  const { summary, video } = doc;
-  const source = sourceUrl(doc);
-
-  pdf.setTitle(summary.title);
-  pdf.setAuthor(video.author || 'YouTube');
-  pdf.setCreator('Sidenote 旁听');
-  pdf.setSubject(video.title);
-
-  const writer = new Writer(pdf, font);
-  writer.text('SIDENOTE / 旁听 · 视频学习笔记', BRAND);
-  writer.gap(6);
-  writer.text(summary.title, TITLE);
-  writer.gap(8);
-  writer.text(`视频：${video.title}`, META);
-  writer.text(`作者：${video.author || 'YouTube'}`, META);
-  writeSource(writer, source);
-  writer.text(`生成时间：${createdLabel(doc.createdAt)}`, META);
-  writer.rule();
-
-  writer.gap(6);
-  writer.text('内容概览', H2);
-  writer.gap(2);
-  writer.text(summary.overview, BODY);
-
-  writer.gap(16);
-  writer.text('章节总结', H2);
-  for (const section of summary.sections) {
-    writer.gap(8);
-    const timed = validTime(section.start);
-    const href = timed ? sourceUrl(doc, section.start) : undefined;
-    writer.row(H3.lineHeight);
-    let x = MARGIN.left;
-    if (timed) x = writer.inline(`${formatTime(section.start)}  `, STAMP, x, href);
-    writer.inline(section.title, H3, x);
-    writer.gap(2);
-    for (const point of section.points) writer.bullet(point, BODY, 4);
-  }
-
-  if (summary.takeaways.length) {
-    writer.gap(16);
-    writer.text('行动与启发', H2);
-    writer.gap(2);
-    for (const takeaway of summary.takeaways) writer.bullet(takeaway, BODY, 4);
-  }
-
-  if (doc.prompt.trim()) {
-    writer.gap(16);
-    writer.text('总结提示词', H2);
-    writer.gap(4);
-    writer.block(doc.prompt, MONO);
-  }
-
-  writer.paginate();
-  return pdf.save();
 }
 
 /** Room left of each subtitle for its timestamp: `1:02:03` at STAMP size fits. */

@@ -80,7 +80,7 @@ describe('player response discovery', () => {
   it('handles videos without caption tracks and invalid durations truthfully', () => {
     expect(
       parsePlayerResponse({ videoDetails: { videoId, lengthSeconds: 'NaN' } }, videoId),
-    ).toEqual({ title: '', author: '', duration: 0, isLive: false, tracks: [], chapters: [] });
+    ).toEqual({ title: '', author: '', duration: 0, isLive: false, tracks: [] });
   });
 
   it('discards tracks that would fetch foreign hosts', () => {

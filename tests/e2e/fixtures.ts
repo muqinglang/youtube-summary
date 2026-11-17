@@ -8,12 +8,6 @@ import type { Summary } from '../../src/shared/types';
 export const VIDEO_ID = 'TESTVIDEO01';
 export const VIDEO_URL = `https://www.youtube.com/watch?v=${VIDEO_ID}`;
 export const VIDEO_TITLE = 'Learning clearly — 集成测试视频';
-export const CHAPTERS = [
-  { title: '提出问题', start: 0 },
-  { title: '核对证据', start: 20 },
-  { title: '采取行动', start: 35 },
-];
-export const CUSTOM_PROMPT = '请保留所有章节，用简体中文整理可执行建议。E2E 自定义提示词。';
 export const SUMMARY: Summary = {
   title: '清晰学习：视频笔记',
   overview: '从问题出发，整理证据，再采取行动。',
@@ -77,7 +71,6 @@ export function youtubeFixture(
     title?: string;
     nativeTranscript?: boolean;
     lateTracks?: boolean;
-    chapters?: boolean;
   } = {},
 ): string {
   const videoId = options.videoId ?? VIDEO_ID;
@@ -88,10 +81,7 @@ export function youtubeFixture(
       title,
       author: 'Sidenote Test Channel',
       lengthSeconds: '45',
-      shortDescription:
-        options.chapters === false
-          ? '学习清晰表达与思考。'
-          : '学习清晰表达与思考。\n\n0:00 提出问题\n0:20 核对证据\n0:35 采取行动',
+      shortDescription: '学习清晰表达与思考。',
     },
     captions: {
       playerCaptionsTracklistRenderer: {

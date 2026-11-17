@@ -1,12 +1,6 @@
 import '../shared/zod-setup';
 import { MASCOT_AVATAR, MASCOT_LOADING } from './mascot';
-import {
-  buildMarkdown,
-  buildSrt,
-  buildSubtitleMarkdown,
-  buildXMind,
-  subtitleLines,
-} from '../core/exports';
+import { buildSrt, buildSubtitleMarkdown, subtitleLines } from '../core/exports';
 import { findCueIndex, formatTime, parseTranscript } from '../core/transcript';
 import { getOriginPattern } from '../shared/endpoint';
 import { getProvider, PROVIDERS } from '../shared/providers';
@@ -20,7 +14,6 @@ import type {
   ChatTurn,
   Clip,
   Cue,
-  ExportDocument,
   ExplainMode,
   Explanation,
   Glossary,
@@ -28,17 +21,13 @@ import type {
   Guide,
   JobProgress,
   LearningPreferences,
-  Outline,
   PlayerCommand,
-  SectionKind,
   TermKind,
   PublicSettings,
   RunMode,
   RuntimeEvent,
-  Summary,
   Transcript,
   WordSense,
-  VideoChapter,
   VideoInfo,
   LibraryMatch,
   DisplayMode,
@@ -60,20 +49,14 @@ import { runJob, send } from './runtime';
 import { googleTranslateUrl, resolveTranslationEngine } from './google-translate';
 import { lookupWord, translateCuesCloud, type WordEntry } from './cloud-translate';
 
-const VIEWS = ['guide', 'transcript', 'chapters', 'glossary', 'notes', 'summary', 'chat'] as const;
+const VIEWS = ['guide', 'transcript', 'glossary', 'notes', 'chat'] as const;
 type Tab = (typeof VIEWS)[number];
 /**
  * Only these sit in the tab bar. Seven tabs overflowed at 360px, and the two that left are the
  * ones that hold what you produced rather than what the video is about, so they live in the
  * footer next to 导出笔记.
  */
-const TABS = [
-  'guide',
-  'transcript',
-  'chapters',
-  'summary',
-  'chat',
-] as const satisfies readonly Tab[];
+const TABS = ['guide', 'transcript', 'chat'] as const satisfies readonly Tab[];
 
 const params = new URLSearchParams(location.search);
 const workspace = params.has('workspace') && window.parent !== window;
@@ -81,35 +64,16 @@ if (workspace) document.body.classList.add('workspace-panel');
 const rawTabId = params.get('tabId');
 const tabId = rawTabId === null ? -1 : Number(rawTabId);
 const WINDOW_SIZE = 100;
-/**
- * What each one asks for has to be something a reader can see in the result: a different focus, a
- * different shape, a different length. Rules the model already follows — stay in the video, keep
- * the timestamps honest — are in the system prompt, and repeating them here only costs words.
- */
-const PRESETS = {
-  learn:
-    '面向第一次接触这个话题的人：把每章的观点讲透，遇到术语先解释再用，保留讲者给出的例子和数字。',
-  quick: '用最少的字说清楚：三个核心观点，每个一句话，再加一句这段视频值不值得完整看。',
-  action:
-    '只要能上手做的事：每条写清做什么、第一步怎么开始、需要什么条件。视频没讲怎么做的，就不要写成行动。',
-  claims:
-    '把主张和依据分开写：每个观点后面列出讲者给的证据（数据、案例、亲身经历），只有说法没有依据的，标一句「未给出依据」。',
-  facts: '抓硬信息：数字、时间、金额、公司和人名、提到的研究或产品，每一条都写清它说明的是什么。',
-};
-
 const state: {
   video?: VideoInfo;
   transcript?: Transcript;
   settings?: PublicSettings;
   translations: Record<string, string>;
-  summary?: Summary;
-  outline?: Outline;
   guide?: Guide;
   glossary?: Glossary;
   clips: Clip[];
   /** Whether the notes view shows this video's notes or everything kept on this machine. */
   notesScope: 'video' | 'all';
-  summaryPrompt: string;
   tab: Tab;
   query: string;
   follow: boolean;
@@ -118,7 +82,6 @@ const state: {
   displayMode: DisplayMode;
   loadVersion: number;
   loading: boolean;
-  skipFiller: boolean;
   /** Whether the signed-in server offers cross-video retrieval at all. */
   librarySearch: boolean;
   askScope: 'video' | 'library';
@@ -128,7 +91,6 @@ const state: {
 } = {
   translations: {},
   notesScope: 'video',
-  summaryPrompt: '',
   tab: 'transcript',
   query: '',
   follow: true,
@@ -137,7 +99,6 @@ const state: {
   displayMode: 'bilingual',
   loadVersion: 0,
   loading: false,
-  skipFiller: false,
   librarySearch: false,
   askScope: 'video',
   searching: false,
@@ -152,25 +113,6 @@ let lastPreferences = '';
 let testingConnection = false;
 let exportingSubtitles = false;
 let connectionFormVersion = 0;
-interface ChapterEntry extends VideoChapter {
-  density?: number;
-  kind?: SectionKind;
-}
-let chapters: ChapterEntry[] = [];
-/** Sections at or below this are the ones 「只看干货」 skips. */
-const FILLER_DENSITY = 2;
-/** How long an explicit jump protects its destination from the filler skip. */
-const SEEK_GRACE_MS = 2_000;
-const KIND_LABELS: Record<SectionKind, string> = {
-  concept: '概念',
-  example: '案例',
-  demo: '演示',
-  filler: '闲聊',
-  promo: '推广',
-};
-let chapterIdentity = '';
-let activeChapter = -1;
-
 function connectionFormChanged(): void {
   connectionFormVersion++;
   $('#settings-error').hidden = true;
@@ -191,183 +133,6 @@ function publishPreferences(): void {
     { type: 'sidenote:learning-preferences', preferences },
     location.origin,
   );
-}
-
-/**
- * The 章节 tab prefers the book-style AI outline, then the AI summary's chapters, and otherwise
- * falls back to the video's own chapters so the tab is useful the moment it opens — generating
- * the AI outline stays one click away in the heading.
- */
-const CHAPTER_LABELS = {
-  outline: 'AI 内容目录',
-  summary: 'AI 总结章节',
-  native: '视频原生章节',
-} as const;
-function chapterSource(): {
-  kind: keyof typeof CHAPTER_LABELS;
-  entries: {
-    title: string;
-    start: number;
-    points?: string[];
-    density?: number;
-    kind?: SectionKind;
-  }[];
-} {
-  if (state.outline?.sections.length) return { kind: 'outline', entries: state.outline.sections };
-  if (state.summary?.sections.length) return { kind: 'summary', entries: state.summary.sections };
-  return { kind: 'native', entries: state.video?.chapters ?? [] };
-}
-
-let verdictIdentity = '';
-
-/**
- * The share of the video worth watching is derived from the section densities rather than asked
- * for a second time, so the headline number cannot contradict the sections it summarises.
- */
-function renderVerdict(): void {
-  const verdict = state.outline?.verdict;
-  const sections = state.outline?.sections ?? [];
-  const duration = state.video?.duration ?? 0;
-  const identity = JSON.stringify([verdict, sections.length, duration]);
-  if (identity === verdictIdentity) return;
-  verdictIdentity = identity;
-  const card = $('#chapter-verdict');
-  if (!verdict || !sections.length) {
-    card.hidden = true;
-    return;
-  }
-  let worthwhile = 0;
-  let covered = 0;
-  sections.forEach((section, index) => {
-    const end = sections[index + 1]?.start ?? duration;
-    const span = Math.max(0, end - section.start);
-    covered += span;
-    if (section.density > FILLER_DENSITY) worthwhile += span;
-  });
-  const rows: [string, string][] = [
-    ['讲什么', verdict.topic],
-    ['适合谁', verdict.audience],
-    ['前置知识', verdict.prerequisites],
-    ['怎么看', verdict.advice],
-  ];
-  const share = covered > 0 ? Math.round((worthwhile / covered) * 100) : 0;
-  const body = document.createElement('div');
-  body.className = 'verdict-body';
-  if (covered > 0) {
-    const density = document.createElement('p');
-    density.className = 'verdict-density';
-    density.textContent = `${formatTime(covered)} 中约 ${formatTime(worthwhile)} 为高密度内容（${share}%）`;
-    body.append(density);
-  }
-  for (const [label, value] of rows) {
-    // A model that leaves a field blank should not leave an empty row behind.
-    if (!value.trim()) continue;
-    const row = document.createElement('p');
-    row.className = 'verdict-row';
-    const name = document.createElement('span');
-    name.textContent = label;
-    row.append(name, document.createTextNode(value));
-    body.append(row);
-  }
-  card.replaceChildren(body);
-  card.hidden = false;
-}
-
-function renderChapters(): void {
-  renderVerdict();
-  const { kind, entries: source } = chapterSource();
-  const sections = source
-    .filter(({ start }) => !state.video?.duration || start < state.video.duration)
-    .slice(0, 500)
-    .map((entry) => ({
-      title: entry.title,
-      start: entry.start,
-      points: (entry.points ?? []).slice(0, 6),
-      density: entry.density,
-      kind: entry.kind,
-    }))
-    .sort((a, b) => a.start - b.start);
-  // The source kind is part of the identity: an AI outline replacing identical native chapters
-  // still has to relabel the heading.
-  const identity = JSON.stringify([state.video?.id, kind, sections]);
-  if (identity !== chapterIdentity) {
-    const container = $('#chapter-list');
-    const focused = container.contains(document.activeElement)
-      ? (document.activeElement as HTMLButtonElement)
-      : undefined;
-    chapters = sections.map(({ title, start, density, kind }) => ({
-      title,
-      start,
-      density,
-      kind,
-    }));
-    chapterIdentity = identity;
-    activeChapter = -1;
-    container.replaceChildren(
-      ...sections.map((section, index) => {
-        const button = document.createElement('button');
-        button.className = 'chapter-card';
-        button.dataset.chapter = String(index);
-        button.dataset.seek = String(section.start);
-        button.title = section.title;
-        const number = document.createElement('span');
-        number.className = 'chapter-number';
-        number.textContent = String(index + 1).padStart(2, '0');
-        const main = document.createElement('span');
-        main.className = 'chapter-main';
-        const title = document.createElement('span');
-        title.className = 'chapter-title';
-        title.textContent = section.title;
-        main.append(title);
-        if (section.points.length) {
-          const points = document.createElement('span');
-          points.className = 'chapter-points';
-          for (const point of section.points) {
-            const item = document.createElement('span');
-            item.textContent = point;
-            points.append(item);
-          }
-          main.append(points);
-        }
-        // Only the AI outline judges density, so the badges appear with it and not before.
-        if (section.kind) {
-          const tag = document.createElement('span');
-          tag.className = 'chapter-tag';
-          tag.textContent = KIND_LABELS[section.kind];
-          main.append(tag);
-        }
-        if (section.density !== undefined && section.density <= FILLER_DENSITY) {
-          button.dataset.filler = 'true';
-          button.title = `${section.title}（信息密度低，「只看干货」会跳过）`;
-        }
-        const time = document.createElement('time');
-        time.textContent = formatTime(section.start);
-        button.append(number, main, time);
-        return button;
-      }),
-    );
-    container.hidden = !sections.length;
-    $('#chapter-empty').hidden = Boolean(sections.length);
-    // Native entries are the video's own chapters (章); AI entries are content sections (节).
-    $('#chapter-count').textContent = `${sections.length} ${kind === 'native' ? '章' : '节'}`;
-    $('#chapter-source').textContent = sections.length ? CHAPTER_LABELS[kind] : '内容目录';
-    // Native chapters hide the empty state, so keep the AI outline reachable from the heading.
-    $('#chapter-outline-btn').hidden = kind !== 'native' || !sections.length;
-    // Skipping needs a density judgement, which only the AI outline supplies.
-    const rated = sections.some((section) => section.density !== undefined);
-    $('#skip-filler').hidden = !rated;
-    if (!rated) state.skipFiller = false;
-    $('#skip-filler').setAttribute('aria-pressed', String(state.skipFiller));
-    if (focused) {
-      const replacement = [...container.querySelectorAll<HTMLButtonElement>('.chapter-card')].find(
-        (button) => button.dataset.seek === focused.dataset.seek && button.title === focused.title,
-      );
-      (replacement || (chapters.length ? container : $('#chapter-empty'))).focus({
-        preventScroll: true,
-      });
-    }
-  }
-  updateChapterPlayback();
 }
 
 /**
@@ -817,9 +582,7 @@ async function restoreSavedResults(version: number): Promise<void> {
   const context = { video, transcript, language };
   const requests: AiRequest[] = [
     { task: 'guide', ...context },
-    { task: 'outline', ...context },
     { task: 'glossary', ...context },
-    { task: 'summarize', ...context, prompt: settings.prompt },
   ];
   for (const request of requests) {
     if (version !== state.loadVersion) return;
@@ -828,66 +591,11 @@ async function restoreSavedResults(version: number): Promise<void> {
     if (found.task === 'guide') {
       state.guide = found.guide;
       renderGuide();
-    } else if (found.task === 'outline') {
-      state.outline = found.outline;
-      renderChapters();
     } else if (found.task === 'glossary') {
       state.glossary = found.glossary;
       renderGlossary();
-    } else if (found.task === 'summarize') {
-      renderSummary(found.summary);
     }
   }
-}
-
-/** An explicit jump is honoured even into filler: the viewer asked to be there. */
-let honourSeekUntil = 0;
-
-/** The next section worth watching, or undefined if the rest of the video is filler. */
-function nextWorthWatching(from: number): number | undefined {
-  for (let index = from; index < chapters.length; index += 1) {
-    const density = chapters[index]?.density;
-    if (density === undefined || density > FILLER_DENSITY) return index;
-  }
-  return undefined;
-}
-
-function updateChapterPlayback(restoreCurrent = false): void {
-  const container = $('#chapter-list');
-  let index = chapters.length - 1;
-  while (index >= 0 && chapters[index]!.start > (state.video?.currentTime || 0)) index--;
-  if (index !== activeChapter) {
-    const entered = chapters[index];
-    container.querySelector('[aria-current]')?.removeAttribute('aria-current');
-    activeChapter = index;
-    container.querySelector(`[data-chapter="${index}"]`)?.setAttribute('aria-current', 'true');
-    // Only skip a section playback drifted into by itself. Skipping while paused, or right after
-    // the viewer jumped somewhere on purpose, would fight whoever is holding the timeline.
-    if (
-      state.skipFiller &&
-      entered &&
-      !state.video?.paused &&
-      Date.now() > honourSeekUntil &&
-      entered.density !== undefined &&
-      entered.density <= FILLER_DENSITY
-    ) {
-      const target = nextWorthWatching(index + 1);
-      const destination = target === undefined ? undefined : chapters[target];
-      if (destination) {
-        void seek(destination.start).catch((error: unknown) => notice(errorMessage(error), true));
-        toast(`已跳过「${entered.title}」`);
-        return;
-      }
-    }
-  }
-  if (!restoreCurrent || state.tab !== 'chapters') return;
-  const current = container.querySelector<HTMLElement>(`[data-chapter="${index}"]`);
-  if (!current) return;
-  const offset = current.getBoundingClientRect().top - container.getBoundingClientRect().top;
-  container.scrollTo({
-    top: container.scrollTop + offset - container.clientHeight / 3,
-    behavior: 'instant',
-  });
 }
 
 function trackFingerprint(video: VideoInfo): string {
@@ -969,23 +677,14 @@ function showTab(tab: Tab): void {
     setFollow(true);
     followCurrent();
   }
-  if (tab === 'chapters') updateChapterPlayback(true);
 }
 
 function resetResults(): void {
-  state.summary = undefined;
-  state.outline = undefined;
   state.guide = undefined;
   state.glossary = undefined;
-  renderChapters();
   renderGuide();
   renderGlossary();
-  state.summaryPrompt = '';
-  $('#summary-content').className = 'empty';
-  $('#summary-content').innerHTML =
-    `<div class="empty-mark cat-mark">${MASCOT_AVATAR}</div><h2>把整片视频，读成一页笔记</h2><p>按章节整理观点、案例和可执行建议，每条都带时间点。</p>`;
   syncExportMenu();
-  $('#summarize-btn').textContent = '生成视频总结';
 }
 
 function resetVideo(): void {
@@ -1028,7 +727,6 @@ function updateVideo(video: VideoInfo): void {
     renderClips();
     void loadClips(video.id).catch(() => undefined);
   }
-  renderChapters();
   $('#video-title').textContent = video.title;
   $('#video-author').textContent = video.author || 'YouTube';
   $('#video-duration').textContent = video.duration > 0 ? formatTime(video.duration) : '时长待确认';
@@ -1103,8 +801,7 @@ function installTranscript(transcript: Transcript): void {
   $('#caption-range').textContent =
     first && last ? `${formatTime(first.start)} - ${formatTime(last.end)}` : '';
   // Partial coverage is not worth a banner: it is jargon at the moment the viewer just wants to
-  // read, and the fact is already stated where it changes a decision — the summary carries a
-  // 「当前字幕范围总结」 badge, and export stays disabled.
+  // read.
   notice('');
   renderTranscript();
   updatePlayback();
@@ -1868,7 +1565,6 @@ function followCurrent(): void {
 
 function updatePlayback(): void {
   publishPreferences();
-  updateChapterPlayback();
   const cues = state.transcript?.cues;
   if (!cues || !state.video) return;
   const index = findCueIndex(cues, state.video.currentTime);
@@ -1902,30 +1598,13 @@ function updatePlayback(): void {
   maybeTranslate();
 }
 
-function renderSummary(summary: Summary): void {
-  renderChapters();
-  $('#summary-content').className = '';
-  const sections = summary.sections
-    .map(
-      (section) =>
-        `<article class="section-card"><button class="section-time" data-seek="${section.start}">${formatTime(section.start)} ↗</button><h3>${esc(section.title)}</h3><ul>${section.points.map((point) => `<li>${esc(point)}</li>`).join('')}</ul></article>`,
-    )
-    .join('');
-  $('#summary-content').innerHTML =
-    `<span class="result-badge">${state.transcript?.coverage === 'complete' ? '全片总结' : '部分内容总结'}</span><h2 class="summary-title">${esc(summary.title)}</h2><p class="summary-overview">${esc(summary.overview)}</p>${sections}<section class="takeaways"><h3>行动与启发</h3><ol>${summary.takeaways.map((point) => `<li>${esc(point)}</li>`).join('')}</ol></section>`;
-  $('#summarize-btn').textContent = '重新生成总结';
-  $('#summary-disclaimer').textContent = 'AI 可能出错，可点击时间点核对视频原文。';
-  syncExportMenu();
-}
-
 function updateActions(): void {
   const unavailable =
     !state.transcript?.cues.length ||
     state.loading ||
     Boolean(state.job) ||
     savingTranslationEngine;
-  for (const selector of ['#translate-btn', '#summarize-btn'])
-    $<HTMLButtonElement>(selector).disabled = unavailable;
+  $<HTMLButtonElement>('#translate-btn').disabled = unavailable;
   // Searching the library reads no transcript from this tab, so it stays available on a video
   // whose subtitles never loaded.
   $<HTMLButtonElement>('#ask-btn').disabled =
@@ -1957,11 +1636,10 @@ function updateActions(): void {
   $<HTMLButtonElement>('#reload-transcript').disabled = state.loading;
   $<HTMLSelectElement>('#track-select').disabled = state.loading;
   $<HTMLSelectElement>('#target-language').disabled = Boolean(state.job);
-  $<HTMLButtonElement>('#prompt-open').disabled = Boolean(state.job);
   $<HTMLButtonElement>('#settings-open').disabled = Boolean(state.job);
   // Translation paints subtitles as it goes, an explanation is a two-second aside, and a question
   // is answered inside the conversation; none of them belongs behind the full-panel waiting card.
-  $('#job-status').dataset.task = state.jobTask ?? 'summary';
+  $('#job-status').dataset.task = state.jobTask ?? 'guide';
   $('#job-status').hidden =
     !state.job ||
     state.jobTask === 'translate' ||
@@ -2044,7 +1722,7 @@ function updateProgress(progress: JobProgress): void {
 
 /**
  * What makes two requests the same piece of work. The video, its subtitles, the language and the
- * prompt decide that — not the model that happened to run it. A summary belongs to the account and
+ * prompt decide that — not the model that happened to run it. A result belongs to the account and
  * the video: changing model, or moving to another machine, must not hide what is already there.
  */
 function resultKey(request: AiRequest, settings: PublicSettings, legacy = false): Promise<string> {
@@ -2070,7 +1748,6 @@ function resultKey(request: AiRequest, settings: PublicSettings, legacy = false)
           temperature: settings.temperature,
         }
       : {}),
-    // 2: outline sections gained density and kind, so version 1 entries render blank badges.
     version: 3,
   });
 }
@@ -2185,27 +1862,6 @@ function aiContext(): { video: VideoInfo; transcript: Transcript; language: stri
     transcript: state.transcript,
     language: $<HTMLSelectElement>('#target-language').value,
   };
-}
-
-async function summarize(): Promise<void> {
-  const context = aiContext();
-  const prompt = state.settings?.prompt || PRESETS.learn;
-  const result = await run({ task: 'summarize', ...context, prompt }, Boolean(state.summary));
-  if (result?.task !== 'summarize') return;
-  state.summary = result.summary;
-  state.summaryPrompt = prompt;
-  renderSummary(result.summary);
-}
-
-/** The 章节 content outline is its own lightweight AI task, independent of the full summary. */
-async function generateOutline(): Promise<void> {
-  const context = aiContext();
-  const result = await run({ task: 'outline', ...context }, Boolean(state.outline));
-  if (result?.task !== 'outline') return;
-  state.outline = result.outline;
-  renderChapters();
-  showTab('chapters');
-  toast('内容目录已生成');
 }
 
 // ---- Progressive, playback-driven translation (Trancy-style bilingual subtitles) ----
@@ -2671,16 +2327,6 @@ function chatHistory(): ChatTurn[] {
     }));
 }
 
-function exportDocument(): ExportDocument {
-  if (!state.summary || !state.video) throw new Error('请先生成视频总结。');
-  return {
-    video: state.video,
-    summary: state.summary,
-    prompt: state.summaryPrompt,
-    createdAt: new Date().toISOString(),
-  };
-}
-
 /** Stands on its own: every clip keeps its timestamp, its source line and what you wrote. */
 function clipsMarkdown(): string {
   const video = state.video;
@@ -2701,14 +2347,11 @@ async function pdfFont(): Promise<Uint8Array> {
   return new Uint8Array(await response.arrayBuffer());
 }
 
-/** Subtitles export as soon as there are any; the note formats need a summary. */
+/** Subtitles export as soon as there are any; notes whenever some are kept. */
 function syncExportMenu(): void {
   const cues = Boolean(state.transcript?.cues.length);
-  $<HTMLButtonElement>('#export-open').disabled = !cues && !state.summary;
+  $<HTMLButtonElement>('#export-open').disabled = !cues && !state.clips.length;
   $<HTMLButtonElement>('#export-subtitles').disabled = !cues || exportingSubtitles;
-  document.querySelectorAll<HTMLButtonElement>('[data-export]').forEach((item) => {
-    item.disabled = item.dataset.export !== 'clips' && !state.summary;
-  });
 }
 
 function subtitleChoice(name: 'subtitle-format' | 'subtitle-content'): string {
@@ -2779,35 +2422,15 @@ async function exportSubtitles(): Promise<void> {
   }
 }
 
-async function exportNotes(format: string): Promise<void> {
+function exportNotes(): void {
   closeExport();
-  if (format === 'clips') {
-    if (!state.clips.length) throw new Error('还没有任何笔记。');
-    downloadFile(
-      `${state.video?.title ?? '视频'} 笔记.md`,
-      clipsMarkdown(),
-      'text/markdown;charset=utf-8',
-    );
-    return;
-  }
-  const doc = exportDocument();
-  if (format === 'pdf') {
-    const [{ buildPdf }, font] = await Promise.all([import('../core/pdf'), pdfFont()]);
-    downloadFile(`${doc.summary.title}.pdf`, await buildPdf(doc, { font }), 'application/pdf');
-  } else if (format === 'print') {
-    await send({
-      type: 'export:print',
-      video: doc.video,
-      summary: doc.summary,
-      prompt: doc.prompt,
-    });
-  } else if (format === 'xmind') {
-    downloadFile(`${doc.summary.title}.xmind`, buildXMind(doc), 'application/vnd.xmind.workbook');
-  } else {
-    downloadFile(`${doc.summary.title}.md`, buildMarkdown(doc), 'text/markdown;charset=utf-8');
-  }
+  if (!state.clips.length) throw new Error('还没有任何笔记。');
+  downloadFile(
+    `${state.video?.title ?? '视频'} 笔记.md`,
+    clipsMarkdown(),
+    'text/markdown;charset=utf-8',
+  );
 }
-
 function closeExport(): void {
   $('#export-menu').hidden = true;
   $('#export-open').setAttribute('aria-expanded', 'false');
@@ -3057,7 +2680,6 @@ function bindEvents(): void {
       // A click that finished a text selection inside this element was a drag to select, not a
       // request to jump; seeking there would fight the viewer trying to copy a line.
       if (selectionInside(target)) return;
-      honourSeekUntil = Date.now() + SEEK_GRACE_MS;
       void seek(Number(data.seek)).catch((error: unknown) => notice(errorMessage(error), true));
     }
     if (data.copyCue !== undefined) {
@@ -3096,12 +2718,9 @@ function bindEvents(): void {
       return;
     }
     if (data.cue !== undefined && (window.getSelection()?.isCollapsed ?? true)) {
-      honourSeekUntil = Date.now() + SEEK_GRACE_MS;
       const cue = state.transcript?.cues[Number(data.cue)];
       if (cue) void seek(cue.start).catch((error: unknown) => notice(errorMessage(error), true));
     }
-    if (data.preset)
-      $<HTMLTextAreaElement>('#prompt-text').value = PRESETS[data.preset as keyof typeof PRESETS];
     if (data.question) {
       showTab('chat');
       void ask(data.question).catch((error: unknown) => notice(errorMessage(error), true));
@@ -3115,12 +2734,13 @@ function bindEvents(): void {
       showTab('guide');
       void generateGuide().catch((error: unknown) => notice(errorMessage(error), true));
     }
-    if ('generateOutline' in data) {
-      showTab('chapters');
-      void generateOutline().catch((error: unknown) => notice(errorMessage(error), true));
+    if (data.export) {
+      try {
+        exportNotes();
+      } catch (error) {
+        notice(errorMessage(error), true);
+      }
     }
-    if (data.export)
-      void exportNotes(data.export).catch((error: unknown) => notice(errorMessage(error), true));
     if ('import' in data) $<HTMLInputElement>('#subtitle-file').click();
     if ('retryTranscript' in data) void loadTranscript();
     if ('searchClear' in data) {
@@ -3209,11 +2829,6 @@ function bindEvents(): void {
       void editComment(ref, comment).catch((error: unknown) => notice(errorMessage(error), true));
     }, 600);
   });
-  on('#skip-filler', 'click', () => {
-    state.skipFiller = !state.skipFiller;
-    $('#skip-filler').setAttribute('aria-pressed', String(state.skipFiller));
-    toast(state.skipFiller ? '只看干货：低密度段落会自动跳过' : '已恢复完整播放');
-  });
   on('#engine-google', 'click', () => setEngine('google'));
   on('#engine-ai', 'click', () => setEngine('ai'));
   on('#settings-drawer-toggle', 'click', () => {
@@ -3232,7 +2847,6 @@ function bindEvents(): void {
       'noopener,noreferrer',
     );
   });
-  on('#summarize-btn', 'click', summarize);
   on('#cancel-job', 'click', () => state.job?.abort());
   on('#search', 'input', () => {
     state.query = $<HTMLInputElement>('#search').value.trim();
@@ -3357,18 +2971,6 @@ function bindEvents(): void {
     await clearCache();
     toast('本机缓存已清除，账号里保存的结果不受影响');
   });
-  on('#prompt-open', 'click', () => {
-    $<HTMLTextAreaElement>('#prompt-text').value = state.settings?.prompt || PRESETS.learn;
-    $<HTMLDialogElement>('#prompt-dialog').showModal();
-  });
-  on('#save-prompt', 'click', async () => {
-    const prompt = $<HTMLTextAreaElement>('#prompt-text').value.trim();
-    if (!prompt) throw new Error('请填写总结要求。');
-    state.settings = await send<PublicSettings>({ type: 'settings:save', settings: { prompt } });
-    $<HTMLDialogElement>('#prompt-dialog').close();
-    resetResults();
-    toast('Prompt 已保存，下次生成时生效');
-  });
   on('#export-open', 'click', () => {
     const menu = $('#export-menu');
     menu.hidden = !menu.hidden;
@@ -3463,12 +3065,12 @@ function bindGuide(): void {
       '字幕载入后自动随播放逐句翻译，视频下方与右侧列表同步显示双语，当前句高亮。AI 翻译优先翻译播放位置附近以节省额度；需要整片译文可点「翻译全部」，或切换到 Google 引擎一次译完。可随时关闭自动翻译或切换原文 / 译文。',
     ],
     [
-      '总结按你的要求输出',
-      '在 AI 设置中选择 OpenAI、DeepSeek 或 Claude，再选择模型并填写 Key。生成 AI 总结后，「章节」标签会像书本目录一样列出内容小结，点标题即可回看对应片段。',
+      '带着问题看，再问到懂',
+      '在 AI 设置中选择服务商、模型并填写 Key。「引导提问」先列出视频要回答的关键问题，点时间点直接跳过去；还没懂的地方，到「问答」里接着问。',
     ],
     [
       '把收获带走',
-      '用 AI 问答深入理解内容。笔记、术语和总结保存在你的账号里，换台电脑也在；导出支持 PDF、XMind 和 Markdown，都在本机生成。关闭学习页面会取消进行中的 AI 任务。',
+      '笔记和术语保存在你的账号里，换台电脑也在；字幕可导出 SRT、Markdown 和 PDF，笔记可导出 Markdown，都在本机生成。关闭学习页面会取消进行中的 AI 任务。',
     ],
   ];
   let index = 0;
