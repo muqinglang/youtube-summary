@@ -85,7 +85,16 @@
         aria-selected="false"
         tabindex="-1"
       >
-        问答
+        问答</button
+      ><button
+        id="tab-retell"
+        role="tab"
+        data-tab="retell"
+        aria-controls="view-retell"
+        aria-selected="false"
+        tabindex="-1"
+      >
+        复述
       </button>
     </nav>
 
@@ -257,6 +266,36 @@
             在字幕区点「存为笔记」，或选中一段文字后存下来。每条都带时间点和译文，可以写下自己的想法，随笔记一起导出。
           </p>
           <button class="button" data-tab="transcript">回到字幕</button>
+        </div>
+      </section>
+      <section id="view-retell" class="view" role="tabpanel" aria-labelledby="tab-retell" hidden>
+        <div class="scroll retell" tabindex="-1">
+          <p class="retell-intro">
+            用英语讲给一个没看过这个视频的人听。讲不清的地方，就是还没懂的地方。
+          </p>
+          <label class="retell-label" for="retell-target">复述什么</label>
+          <select id="retell-target"></select>
+          <p id="retell-guide-hint" class="retell-hint" hidden>
+            想逐个问题复述，先<button class="text-button" data-generate-guide>生成引导提问</button>。
+          </p>
+          <div id="retell-question" class="retell-question" hidden></div>
+          <label class="sr-only" for="retell-text">你的复述（英文）</label>
+          <textarea
+            id="retell-text"
+            lang="en"
+            rows="8"
+            spellcheck="true"
+            placeholder="Explain it in your own words, as if to a friend who hasn't seen the video…"
+          ></textarea>
+          <div class="retell-actions">
+            <span id="retell-words" class="retell-words"></span>
+            <button id="retell-submit" class="button primary" disabled>让 AI 点评</button>
+          </div>
+          <div id="retell-review" class="retell-review" aria-live="polite" hidden></div>
+          <section id="retell-history-wrap" hidden>
+            <h3 class="retell-history-title">之前的复述</h3>
+            <ol id="retell-history" class="retell-history"></ol>
+          </section>
         </div>
       </section>
       <section id="view-chat" class="view" role="tabpanel" aria-labelledby="tab-chat" hidden>

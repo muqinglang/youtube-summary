@@ -47,6 +47,14 @@ export async function artifactKey(
       question: request.question.trim(),
       ...(request.history?.length ? { history: request.history } : {}),
     });
+  // A review is of these words, against this question.
+  if (request.task === 'retell')
+    return sha256({
+      ...base,
+      question: request.question.trim(),
+      reference: request.reference ?? '',
+      text: request.text.trim(),
+    });
   return sha256(base);
 }
 

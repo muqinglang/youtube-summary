@@ -896,6 +896,211 @@ a.text-button {
   color: var(--muted);
   overflow-wrap: anywhere;
 }
+/* 复述: the Feynman loop. Write, get the gaps pointed out, write again. */
+.retell {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 16px 24px;
+}
+.retell-intro,
+.retell-hint {
+  font-size: 12px;
+  color: var(--muted);
+}
+.retell-hint .text-button {
+  padding: 0 2px;
+  color: var(--accent);
+}
+.retell-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+#retell-target,
+#retell-text {
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--text);
+}
+#retell-target {
+  padding: 8px 10px;
+}
+#retell-text {
+  padding: 10px 12px;
+  min-height: 160px;
+  font-size: 14px;
+  line-height: 1.7;
+  resize: vertical;
+}
+#retell-text:focus-visible,
+#retell-target:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+.retell-question {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 10px 12px;
+  border-left: 2px solid var(--accent);
+  background: var(--surface);
+  border-radius: 0 8px 8px 0;
+  font-size: 13px;
+  line-height: 1.75;
+}
+.retell-question span {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.retell-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.retell-words {
+  font-size: 12px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.retell-review {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface);
+}
+.retell-review .pending {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.retell-review h4 {
+  margin: 0 0 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.retell-review p,
+.retell-review li {
+  font-size: 13px;
+  line-height: 1.75;
+  overflow-wrap: anywhere;
+}
+.retell-review ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.retell-verdict {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+  color: var(--muted);
+}
+.verdict-badge {
+  padding: 2px 10px;
+  border-radius: 999px;
+  font-weight: 600;
+  font-size: 12px;
+}
+.verdict-badge.is-clear {
+  background: #1f3527;
+  color: #8fd6a4;
+}
+.verdict-badge.is-partial {
+  background: #3a3220;
+  color: var(--accent);
+}
+.verdict-badge.is-unclear {
+  background: #3d2422;
+  color: #f0a197;
+}
+.retell-missed li {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+.retell-missed li span {
+  flex: 1;
+  min-width: 0;
+}
+.retell-fix del {
+  color: #f0a197;
+  text-decoration-color: #f0a19799;
+}
+.retell-fix ins {
+  color: #8fd6a4;
+  text-decoration: none;
+}
+.retell-fix small {
+  display: block;
+  color: var(--muted);
+  font-size: 12px;
+}
+.retell-better,
+.retell-mine {
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--raised);
+  white-space: pre-wrap;
+}
+.retell-reference {
+  color: var(--muted);
+}
+.retell-history-title {
+  margin-top: 8px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+.retell-history {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.retell-history button {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  text-align: left;
+  font-size: 12px;
+}
+.retell-history button:hover,
+.retell-history button[aria-pressed='true'] {
+  border-color: #4c472f;
+}
+.retell-history .history-text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--muted);
+}
+.retell-history time {
+  flex: none;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
 .empty {
   text-align: center;
   padding: 30px 15px;
@@ -1058,49 +1263,81 @@ a.text-button {
   height: 20px;
   overflow: visible;
 }
-/* Away from the waiting card the golden cat just lies there, paws in front, with nothing to read. */
-.cat-icon {
+/* The reader: lines in the text colour, hair in the accent. It blinks; while waiting the bulb and dots pulse. */
+.mascot-icon,
+.mascot-loading {
   display: block;
   overflow: visible;
+  color: var(--text);
 }
-.cat-icon .study-cat-guide-prop {
-  display: inline;
+.mascot-loading .reader-bulb,
+.mascot-dots {
+  color: var(--accent);
 }
-.cat-icon .study-cat-summary-prop {
-  display: none;
+.mascot-loading .reader-bulb {
+  animation: mascot-dot 1.6s ease-in-out infinite;
 }
-.cat-icon .study-cat-golden .study-cat-head,
-.cat-icon .study-cat-golden .study-cat-eyes {
+.reader-eyes {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: mascot-blink 5s ease-in-out infinite;
+}
+.ai-avatar .mascot-head {
+  overflow: hidden;
+}
+.ai-avatar .reader-eyes {
   animation: none;
+}
+.is-pending .ai-avatar .reader-eyes {
+  animation: mascot-blink 1.6s ease-in-out infinite;
 }
 .cat-mark {
-  width: 132px;
-  height: 108px;
+  width: 120px;
+  height: 112px;
   border: 0;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--accent) 14%, transparent),
-    transparent
-  );
+  background: none;
 }
-.cat-mark .cat-icon {
-  width: 116px;
-  height: 96px;
+.cat-mark .mascot-icon {
+  width: 112px;
+  height: 112px;
+  margin: auto;
 }
-/* On an empty page it breathes, blinks, and now and then flicks an ear and the tip of its tail. */
-.cat-mark .study-cat-golden .study-cat-eyes {
-  animation: study-cat-blink 5.6s ease-in-out infinite;
+.job-mascot {
+  flex: none;
+  width: 96px;
+  height: 118px;
+  margin-bottom: 8px;
 }
-/* Beside an answer it keeps still until it is working on one. Then it listens with its head
-   cocked and flicks its tail, beside what is happening, for how long, and a way to stop. */
-.ai-avatar .cat-icon .study-cat-golden * {
-  animation: none;
+.mascot-dots circle {
+  animation: mascot-dot 1.2s ease-in-out infinite;
 }
-.is-pending .ai-avatar .study-cat-head {
-  animation: golden-listen 3s ease-in-out infinite;
+.mascot-dots circle:nth-child(2) {
+  animation-delay: 0.2s;
 }
-.is-pending .ai-avatar .golden-tail {
-  animation: golden-tail-tip 2s ease-in-out infinite;
+.mascot-dots circle:nth-child(3) {
+  animation-delay: 0.4s;
+}
+.job-overlay[hidden] .mascot-loading * {
+  animation-play-state: paused;
+}
+@keyframes mascot-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  96% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes mascot-dot {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 .answer .pending {
   display: flex;
@@ -1309,267 +1546,6 @@ a.text-button {
   color: var(--muted);
 }
 
-/* SideNote's tabby study companion: thinking for guides, writing for summaries. */
-.job-mascot {
-  flex: none;
-  width: 300px;
-  max-width: 100%;
-  height: auto;
-  aspect-ratio: 32 / 19;
-  margin-bottom: 4px;
-}
-.study-cat-scene {
-  display: block;
-  width: 100%;
-  height: 100%;
-  overflow: visible;
-}
-.study-cat-fur {
-  fill: var(--cat-fur, #dbaf82);
-  stroke: #725842;
-  stroke-width: 2.2;
-  stroke-linejoin: round;
-}
-.study-cat-muzzle {
-  fill: #fff3dd;
-}
-.study-cat-stripe {
-  fill: var(--cat-stripe, #b98b60);
-}
-.study-cat-whiskers {
-  fill: none;
-  stroke: #947151;
-  stroke-width: 1.6;
-  stroke-linecap: round;
-}
-.study-cat-tail {
-  transform-box: view-box;
-  transform-origin: 127px 145px;
-  animation: study-cat-tail 3.2s ease-in-out infinite;
-}
-.study-cat-tail-outline,
-.study-cat-tail-fill,
-.study-cat-tail-stripe {
-  fill: none;
-  stroke-linecap: round;
-}
-.study-cat-tail-outline {
-  stroke: #725842;
-  stroke-width: 15;
-}
-.study-cat-tail-fill {
-  stroke: var(--cat-fur, #dbaf82);
-  stroke-width: 11;
-}
-.study-cat-tail-stripe {
-  stroke: var(--cat-stripe, #b98b60);
-  stroke-width: 4;
-}
-@keyframes study-cat-tail {
-  0%,
-  100% {
-    transform: rotate(-5deg);
-  }
-  50% {
-    transform: rotate(8deg);
-  }
-}
-.study-cat-pink {
-  fill: #e6aaa0;
-}
-.study-cat-ink {
-  fill: #493c35;
-}
-.study-cat-line {
-  fill: none;
-  stroke: #725842;
-  stroke-width: 1.8;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-.study-cat-ground {
-  fill: var(--accent);
-  opacity: 0.09;
-}
-.study-cat-scarf {
-  fill: var(--accent);
-  stroke: #9e7833;
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-.study-cat-paper {
-  fill: #fffae9;
-  stroke: #a38b65;
-  stroke-width: 2;
-  stroke-linejoin: round;
-}
-.study-cat-note-line {
-  fill: none;
-  stroke: #b7a382;
-  stroke-width: 2;
-  stroke-linecap: round;
-}
-.study-cat-pencil {
-  fill: var(--accent);
-  stroke: #725842;
-  stroke-width: 1.5;
-  stroke-linejoin: round;
-}
-.study-cat-bubble {
-  fill: var(--raised);
-  stroke: #897950;
-  stroke-width: 1.5;
-}
-.study-cat-question {
-  fill: none;
-  stroke: var(--accent);
-  stroke-width: 2.8;
-  stroke-linecap: round;
-}
-.study-cat-body,
-.study-cat-head,
-.study-cat-ear,
-.study-cat-eyes,
-.study-cat-writing,
-.study-cat-thought,
-.study-cat-summary-spark {
-  transform-box: view-box;
-}
-.study-cat-body {
-  transform-origin: 96px 156px;
-  animation: study-cat-breathe 3.2s ease-in-out infinite;
-}
-.study-cat-head {
-  transform-origin: 96px 106px;
-  animation: study-cat-read 3.2s ease-in-out infinite;
-}
-.study-cat-ear-right {
-  transform-origin: 119px 57px;
-  animation: study-cat-ear 3.2s ease-in-out infinite;
-}
-.study-cat-eyes {
-  transform-origin: 96px 78px;
-  animation: study-cat-blink 5.6s ease-in-out infinite;
-}
-.study-cat-writing {
-  transform-origin: 133px 123px;
-  animation: study-cat-write 1.4s ease-in-out infinite;
-}
-.study-cat-summary-spark {
-  stroke: var(--accent);
-  animation: study-cat-spark 3.2s ease-in-out infinite;
-}
-.study-cat-guide-prop,
-.study-cat-thought {
-  display: none;
-}
-.job-overlay[data-task='guide'] .study-cat-guide-prop,
-.job-overlay[data-task='guide'] .study-cat-thought {
-  display: inline;
-}
-.job-overlay[data-task='guide'] .study-cat-summary-prop,
-.job-overlay[data-task='guide'] .study-cat-summary-spark {
-  display: none;
-}
-.job-overlay[data-task='guide'] .study-cat-head {
-  animation: study-cat-think 4s ease-in-out infinite;
-}
-.study-cat-thought {
-  transform-origin: 160px 55px;
-  animation: study-cat-thought 4s ease-in-out infinite;
-}
-@keyframes study-cat-breathe {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-2px);
-  }
-}
-@keyframes study-cat-read {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  45%,
-  65% {
-    transform: translateY(2px) rotate(3deg);
-  }
-}
-@keyframes study-cat-think {
-  0%,
-  15%,
-  100% {
-    transform: rotate(0deg);
-  }
-  35%,
-  70% {
-    transform: rotate(-8deg);
-  }
-}
-@keyframes study-cat-ear {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-  45%,
-  65% {
-    transform: rotate(6deg);
-  }
-}
-@keyframes study-cat-blink {
-  0%,
-  43%,
-  47%,
-  100% {
-    transform: scaleY(1);
-  }
-  45% {
-    transform: scaleY(0.1);
-  }
-}
-@keyframes study-cat-write {
-  0%,
-  100% {
-    transform: rotate(-5deg);
-  }
-  20%,
-  60% {
-    transform: translate(-2px, 1px) rotate(4deg);
-  }
-  40%,
-  80% {
-    transform: translate(1px, -1px) rotate(-3deg);
-  }
-}
-@keyframes study-cat-thought {
-  0%,
-  10%,
-  100% {
-    opacity: 0;
-    transform: translateY(5px) scale(0.9);
-  }
-  25%,
-  80% {
-    opacity: 1;
-    transform: translateY(0) scale(1);
-  }
-}
-@keyframes study-cat-spark {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
-    opacity: 0.9;
-    transform: translateY(-3px);
-  }
-}
-/* Pause hidden artwork; reduced-motion retains a complete, readable illustration. */
-.job-overlay[hidden] .study-cat-scene * {
-  animation-play-state: paused;
-}
 
 /* ---- Waiting for one explanation ------------------------------------------
    The shape of the answer, sweeping, so the drawer looks like it is filling in
@@ -1665,9 +1641,8 @@ a.text-button {
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .study-cat-scene *,
-  .ai-avatar *,
-  .cat-mark *,
+  .mascot-icon *,
+  .mascot-loading *,
   .skeleton,
   .explain-waiting::before,
   .job-track.is-indeterminate .job-bar {
@@ -2330,215 +2305,14 @@ a.term-jump {
   text-decoration: none;
 }
 
-/* Photo-derived coats: orange/white bib and socks; golden coat and large green eyes. */
-.study-cat-orange {
-  --cat-fur: #dbaf82;
-  --cat-stripe: #b98b60;
-  --cat-iris: #938366;
-}
-.study-cat-golden {
-  --cat-fur: #cba36d;
-  --cat-stripe: #92714e;
-  --cat-iris: #8baa91;
-}
-.study-cat-white,
-.study-cat-orange .study-cat-chest {
-  fill: #fffaf0;
-}
-.study-cat-orange .study-cat-paw {
-  fill: #fffaf0;
-}
-.study-cat-golden .study-cat-chest {
-  fill: #e6cda5;
-}
-.study-cat-eye-rim {
-  fill: #514637;
-}
-.study-cat-iris {
-  fill: var(--cat-iris);
-}
-.study-cat-nose {
-  fill: #ce8e8e;
-}
-/* Distinct actions, not phase-shifted copies: ask/write versus listen/read. */
-.study-cat-asking-paw {
-  transform-box: view-box;
-  transform-origin: 74px 118px;
-  animation: cat-raise-paw 4s ease-in-out infinite;
-}
-.study-cat-golden .study-cat-body {
-  animation: golden-rest 5.8s ease-in-out infinite;
-  transform-origin: 108px 160px;
-}
-.study-cat-golden .study-cat-head {
-  animation: golden-reading 5.8s ease-in-out infinite;
-}
-.job-overlay[data-task='guide'] .study-cat-golden .study-cat-head {
-  animation: golden-listen 6s ease-in-out infinite;
-}
-.study-cat-golden .study-cat-ear-right {
-  animation: golden-ear-twitch 6s ease-in-out infinite;
-}
-.study-cat-golden .study-cat-eyes {
-  animation: golden-scan 5.8s ease-in-out infinite;
-}
-.job-overlay[data-task='guide'] .study-cat-golden .study-cat-eyes {
-  animation: golden-look-left 6s ease-in-out infinite;
-}
-.golden-tail {
-  transform-box: view-box;
-  transform-origin: 133px 145px;
-  animation: golden-tail-tip 6s ease-in-out infinite;
-}
-.golden-tracing-paw {
-  transform-box: view-box;
-  transform-origin: 67px 140px;
-  animation: golden-follow-line 5.8s ease-in-out infinite;
-}
-@keyframes cat-raise-paw {
-  0%,
-  10%,
-  85%,
-  100% {
-    transform: translateY(3px) rotate(-12deg);
-  }
-  30%,
-  65% {
-    transform: translateY(-8px) rotate(18deg);
-  }
-  45% {
-    transform: translateY(-10px) rotate(10deg);
-  }
-}
-@keyframes golden-rest {
-  0%,
-  100% {
-    transform: scaleY(1);
-  }
-  50% {
-    transform: scaleY(1.025);
-  }
-}
-@keyframes golden-listen {
-  0%,
-  15%,
-  100% {
-    transform: rotate(0deg);
-  }
-  35%,
-  70% {
-    transform: translateX(-4px) rotate(-12deg);
-  }
-  48%,
-  60% {
-    transform: translate(-4px, 2px) rotate(-10deg);
-  }
-}
-@keyframes golden-reading {
-  0%,
-  100% {
-    transform: translateY(0) rotate(0deg);
-  }
-  20%,
-  65% {
-    transform: translate(-3px, 6px) rotate(7deg);
-  }
-  80% {
-    transform: translate(-2px, 1px) rotate(-6deg);
-  }
-}
-@keyframes golden-scan {
-  0%,
-  100% {
-    transform: translate(0, 0);
-  }
-  20% {
-    transform: translate(-3px, 3px);
-  }
-  60% {
-    transform: translate(2px, 3px);
-  }
-  80%,
-  88% {
-    transform: translate(-2px, 0) scaleY(1);
-  }
-  84% {
-    transform: translate(-2px, 0) scaleY(0.1);
-  }
-}
-@keyframes golden-look-left {
-  0%,
-  100% {
-    transform: translateX(0);
-  }
-  30%,
-  70% {
-    transform: translateX(-3px);
-  }
-  82%,
-  90% {
-    transform: scaleY(1);
-  }
-  86% {
-    transform: scaleY(0.1);
-  }
-}
-@keyframes golden-ear-twitch {
-  0%,
-  60%,
-  80%,
-  100% {
-    transform: rotate(0deg);
-  }
-  65%,
-  75% {
-    transform: rotate(-12deg);
-  }
-  70% {
-    transform: rotate(5deg);
-  }
-}
-@keyframes golden-tail-tip {
-  0%,
-  55%,
-  85%,
-  100% {
-    transform: rotate(0deg);
-  }
-  65% {
-    transform: rotate(-13deg);
-  }
-  75% {
-    transform: rotate(6deg);
-  }
-}
-@keyframes golden-follow-line {
-  0%,
-  10%,
-  100% {
-    transform: translate(0, 0);
-  }
-  55%,
-  65% {
-    transform: translate(15px, -2px) rotate(-6deg);
-  }
-  80% {
-    transform: translate(0, 4px);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .study-cat-scene * {
-    animation: none !important;
-  }
-}
 .ai-avatar {
-  width: 38px;
-  height: 32px;
+  width: 28px;
+  height: 30px;
   border: 0;
   border-radius: 0;
   background: none;
 }
 .ai-avatar svg {
-  width: 38px;
-  height: 32px;
+  width: 28px;
+  height: 30px;
 }

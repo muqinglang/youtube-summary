@@ -155,6 +155,23 @@ export interface Guide {
   questions: GuideQuestion[];
 }
 
+/**
+ * How one Feynman retelling went: understanding first, language second. `clear` is what counts as
+ * passing when it comes up for review again.
+ */
+export type RetellVerdict = 'clear' | 'partial' | 'unclear';
+export interface RetellReview {
+  verdict: RetellVerdict;
+  /** What they got right and the one gap that matters most, in the reader's language. */
+  feedback: string;
+  /** Key ideas left out or got wrong, each where the video says it. */
+  missed: { point: string; start: number }[];
+  /** The learner's own words, the natural English, and why. */
+  corrections: { original: string; corrected: string; note: string }[];
+  /** Their retelling in plain, natural English, with the gaps filled. */
+  better: string;
+}
+
 export interface Answer {
   text: string;
   citations: { start: number; label: string }[];
@@ -272,6 +289,18 @@ export type AiRequest =
     }
   | { task: 'translate'; transcript: Transcript; language: string }
   | {
+      task: 'retell';
+      video: VideoInfo;
+      transcript: Transcript;
+      /** A guided question being answered, or empty for retelling the whole video. */
+      question: string;
+      /** The video's own answer to that question, when the guide has one. */
+      reference?: string;
+      /** What the learner wrote, in English. */
+      text: string;
+      language: string;
+    }
+  | {
       task: 'ask';
       video: VideoInfo;
       transcript: Transcript;
@@ -289,7 +318,8 @@ export type AiResult =
   | { task: 'glossary'; glossary: Glossary; notice?: string }
   | { task: 'explain'; explanation: Explanation; notice?: string }
   | { task: 'translate'; translations: Record<string, string>; notice?: string }
-  | { task: 'ask'; answer: Answer; notice?: string };
+  | { task: 'ask'; answer: Answer; notice?: string }
+  | { task: 'retell'; review: RetellReview; notice?: string };
 
 export interface AccountSummary {
   email: string;

@@ -1,5 +1,5 @@
 import '../shared/zod-setup';
-import { MASCOT_AVATAR, MASCOT_LOADING } from './mascot';
+import { MASCOT_AVATAR, MASCOT_HEAD, MASCOT_LOADING } from './mascot';
 import { buildSrt, buildSubtitleMarkdown, subtitleLines } from '../core/exports';
 import { findCueIndex, formatTime, parseTranscript } from '../core/transcript';
 import { getOriginPattern } from '../shared/endpoint';
@@ -19,11 +19,13 @@ import type {
   Glossary,
   GlossaryTerm,
   Guide,
+  GuideQuestion,
   JobProgress,
   LearningPreferences,
   PlayerCommand,
   TermKind,
   PublicSettings,
+  RetellVerdict,
   RunMode,
   RuntimeEvent,
   Transcript,
@@ -43,18 +45,19 @@ import {
   writeClips,
 } from './notes';
 import { downloadFile, element as $, errorMessage, escapeHtml as esc } from './dom';
+import { addAttempt, readAttempts, syncAttempts, type RetellAttempt } from './retell';
 import { runJob, send } from './runtime';
 import { googleTranslateUrl, resolveTranslationEngine } from './google-translate';
 import { lookupWord, translateCuesCloud, type WordEntry } from './cloud-translate';
 
-const VIEWS = ['guide', 'transcript', 'glossary', 'notes', 'chat'] as const;
+const VIEWS = ['guide', 'transcript', 'glossary', 'notes', 'chat', 'retell'] as const;
 type Tab = (typeof VIEWS)[number];
 /**
  * Only these sit in the tab bar. Seven tabs overflowed at 360px, and the two that left are the
  * ones that hold what you produced rather than what the video is about, so they live in the
  * footer next to 导出笔记.
  */
-const TABS = ['guide', 'transcript', 'chat'] as const satisfies readonly Tab[];
+const TABS = ['guide', 'transcript', 'chat', 'retell'] as const satisfies readonly Tab[];
 
 const params = new URLSearchParams(location.search);
 const workspace = params.has('workspace') && window.parent !== window;
@@ -180,6 +183,7 @@ function renderGuide(): void {
       return card;
     }),
   );
+  renderRetellTargets();
 }
 
 function toggleGuide(index: number): void {
@@ -190,6 +194,217 @@ function toggleGuide(index: number): void {
   answer.hidden = !open;
   row.setAttribute('aria-expanded', String(open));
   row.querySelector('.guide-caret')!.textContent = open ? '收起' : '答案';
+}
+
+// ---- 复述: the Feynman loop. Explain it in English, see what was missed, explain it again. ----
+
+const MIN_RETELL_WORDS = 5;
+const VERDICT_LABELS: Record<RetellVerdict, string> = {
+  clear: '讲清楚了',
+  partial: '部分讲清',
+  unclear: '还没讲清',
+};
+let retellAttempts: RetellAttempt[] = [];
+/** The guided question being retold, or empty for the whole video. */
+let retellTarget = '';
+/** The attempt shown under the form; the newest for this target when none was picked. */
+let shownAttempt: string | undefined;
+/** Unsent writing per target, so switching questions does not throw a draft away. */
+const retellDrafts = new Map<string, string>();
+/** While a review runs its waiting line sits where the review will appear; nothing redraws over it. */
+let retellBusy = false;
+
+function retellQuestion(): GuideQuestion | undefined {
+  return retellTarget
+    ? state.guide?.questions.find((item) => item.question === retellTarget)
+    : undefined;
+}
+
+function englishWords(text: string): number {
+  const trimmed = text.trim();
+  return trimmed ? trimmed.split(/\s+/).length : 0;
+}
+
+function renderRetellTargets(): void {
+  const questions = state.guide?.questions ?? [];
+  if (retellTarget && !questions.some((item) => item.question === retellTarget)) {
+    retellDrafts.set(retellTarget, $<HTMLTextAreaElement>('#retell-text').value);
+    retellTarget = '';
+    $<HTMLTextAreaElement>('#retell-text').value = retellDrafts.get('') ?? '';
+  }
+  const select = $<HTMLSelectElement>('#retell-target');
+  select.replaceChildren(
+    new Option('整个视频', ''),
+    ...questions.map(
+      (item, index) =>
+        new Option(`${String(index + 1).padStart(2, '0')}  ${item.question}`, item.question),
+    ),
+  );
+  select.value = retellTarget;
+  $('#retell-guide-hint').hidden = questions.length > 0;
+  renderRetell();
+}
+
+function updateRetellActions(): void {
+  const words = englishWords($<HTMLTextAreaElement>('#retell-text').value);
+  $('#retell-words').textContent = !words
+    ? ''
+    : words < MIN_RETELL_WORDS
+      ? `${words} 词 · 至少写 ${MIN_RETELL_WORDS} 个词`
+      : `${words} 词`;
+  const submit = $<HTMLButtonElement>('#retell-submit');
+  submit.disabled = retellBusy || Boolean(state.job) || words < MIN_RETELL_WORDS;
+  submit.textContent = retellBusy ? '点评中…' : '让 AI 点评';
+}
+
+function renderReview(attempt: RetellAttempt | undefined): void {
+  const box = $('#retell-review');
+  box.hidden = !attempt;
+  if (!attempt) return box.replaceChildren();
+  const { review } = attempt;
+  const reference = attempt.question
+    ? state.guide?.questions.find((item) => item.question === attempt.question)?.answer
+    : undefined;
+  const section = (title: string, body: string) => (body ? `<div><h4>${title}</h4>${body}</div>` : '');
+  box.innerHTML = [
+    `<div class="retell-verdict"><span class="verdict-badge is-${review.verdict}">${VERDICT_LABELS[review.verdict]}</span><time>${esc(new Date(attempt.createdAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' }))}</time></div>`,
+    section('你的复述', `<p class="retell-mine" lang="en">${esc(attempt.text)}</p>`),
+    section('点评', `<p>${esc(review.feedback)}</p>`),
+    section(
+      '漏掉或说错的',
+      review.missed.length
+        ? `<ul class="retell-missed">${review.missed
+            .map(
+              (item) =>
+                `<li><button class="guide-jump" data-seek="${item.start}" title="回看这一段">${formatTime(item.start)} ↗</button><span>${esc(item.point)}</span></li>`,
+            )
+            .join('')}</ul>`
+        : '',
+    ),
+    section(
+      '英语表达',
+      review.corrections.length
+        ? `<ul class="retell-fix">${review.corrections
+            .map(
+              (item) =>
+                `<li lang="en"><del>${esc(item.original)}</del> → <ins>${esc(item.corrected)}</ins>${item.note ? `<small lang="zh-CN">${esc(item.note)}</small>` : ''}</li>`,
+            )
+            .join('')}</ul>`
+        : '',
+    ),
+    section('更清楚的说法', review.better ? `<p class="retell-better" lang="en">${esc(review.better)}</p>` : ''),
+    section('视频里的答案', reference ? `<p class="retell-reference">${esc(reference)}</p>` : ''),
+  ].join('');
+}
+
+function renderRetell(): void {
+  const question = retellQuestion();
+  const box = $('#retell-question');
+  box.hidden = !question;
+  if (question) {
+    const text = document.createElement('span');
+    text.textContent = question.question;
+    const jump = document.createElement('button');
+    jump.className = 'guide-jump';
+    jump.dataset.seek = String(question.start);
+    jump.textContent = `${formatTime(question.start)} ↗`;
+    jump.title = '回看视频讲这个问题的地方';
+    box.replaceChildren(text, jump);
+  }
+  updateRetellActions();
+  const mine = retellAttempts.filter((attempt) => attempt.question === retellTarget);
+  const shown = mine.find((attempt) => attempt.id === shownAttempt) ?? mine[0];
+  $('#retell-history-wrap').hidden = !mine.length;
+  $('#retell-history').replaceChildren(
+    ...mine.map((attempt) => {
+      const item = document.createElement('li');
+      const button = document.createElement('button');
+      button.dataset.retellAttempt = attempt.id;
+      button.setAttribute('aria-pressed', String(attempt === shown));
+      const badge = document.createElement('span');
+      badge.className = `verdict-badge is-${attempt.review.verdict}`;
+      badge.textContent = VERDICT_LABELS[attempt.review.verdict];
+      const text = document.createElement('span');
+      text.className = 'history-text';
+      text.lang = 'en';
+      text.textContent = attempt.text;
+      const time = document.createElement('time');
+      time.textContent = new Date(attempt.createdAt).toLocaleDateString('zh-CN');
+      button.append(badge, text, time);
+      item.append(button);
+      return item;
+    }),
+  );
+  if (!retellBusy) renderReview(shown);
+}
+
+/** This machine's attempts at once, then the account's, which may hold another machine's. */
+async function loadRetell(videoId: string): Promise<void> {
+  const show = (attempts: RetellAttempt[]) => {
+    if (state.video?.id !== videoId) return;
+    retellAttempts = attempts;
+    renderRetell();
+  };
+  show(await readAttempts(videoId));
+  show(await syncAttempts(videoId, cloud));
+}
+
+function resetRetell(): void {
+  retellAttempts = [];
+  retellTarget = '';
+  shownAttempt = undefined;
+  retellDrafts.clear();
+  $<HTMLTextAreaElement>('#retell-text').value = '';
+  renderRetellTargets();
+}
+
+function chooseRetellTarget(target: string): void {
+  const text = $<HTMLTextAreaElement>('#retell-text');
+  retellDrafts.set(retellTarget, text.value);
+  retellTarget = target;
+  text.value = retellDrafts.get(target) ?? '';
+  shownAttempt = undefined;
+  renderRetell();
+}
+
+async function submitRetell(): Promise<void> {
+  const video = state.video;
+  const text = $<HTMLTextAreaElement>('#retell-text').value.trim();
+  if (!video || retellBusy || englishWords(text) < MIN_RETELL_WORDS) return;
+  const question = retellQuestion();
+  const request: AiRequest = {
+    task: 'retell',
+    ...aiContext(),
+    question: question?.question ?? '',
+    ...(question?.answer ? { reference: question.answer } : {}),
+    text,
+  };
+  retellBusy = true;
+  const box = $('#retell-review');
+  box.hidden = false;
+  box.innerHTML =
+    '<div class="pending is-pending" aria-busy="true"><span class="pending-label">正在准备内容…</span><span class="pending-time" aria-hidden="true"></span><button type="button" class="text-button stop-answer">停止</button></div>';
+  box.querySelector('.stop-answer')?.addEventListener('click', () => state.job?.abort());
+  updateRetellActions();
+  try {
+    const result = await run(request, true);
+    if (result?.task !== 'retell' || state.video?.id !== video.id) return;
+    const attempt: RetellAttempt = {
+      id: crypto.randomUUID(),
+      question: request.question,
+      ...(question ? { start: question.start } : {}),
+      text,
+      review: result.review,
+      createdAt: Date.now(),
+    };
+    await addAttempt(video.id, video.title, attempt);
+    retellAttempts = [attempt, ...retellAttempts.filter((item) => item.id !== attempt.id)];
+    shownAttempt = attempt.id;
+    void syncAttempts(video.id, cloud).catch(() => undefined);
+  } finally {
+    retellBusy = false;
+    if (state.video?.id === video.id) renderRetell();
+  }
 }
 
 const TERM_LABELS: Record<TermKind, string> = {
@@ -603,6 +818,8 @@ function updateVideo(video: VideoInfo): void {
     state.clips = [];
     renderClips();
     void loadClips(video.id).catch(() => undefined);
+    resetRetell();
+    void loadRetell(video.id).catch(() => undefined);
   }
   $('#video-title').textContent = video.title;
   $('#video-author').textContent = video.author || 'YouTube';
@@ -1521,7 +1738,9 @@ function updateActions(): void {
     !state.job ||
     state.jobTask === 'translate' ||
     state.jobTask === 'explain' ||
-    state.jobTask === 'ask';
+    state.jobTask === 'ask' ||
+    state.jobTask === 'retell';
+  updateRetellActions();
   syncExportMenu();
   publishPreferences();
 }
@@ -1563,7 +1782,7 @@ function waitingHint(elapsed: number): string {
 function tickJob(): void {
   const elapsed = Date.now() - jobStartedAt;
   $('#job-elapsed').textContent = `已用 ${formatElapsed(elapsed)}`;
-  const pendingTime = document.querySelector('.answer.is-pending .pending-time');
+  const pendingTime = document.querySelector('.is-pending .pending-time');
   if (pendingTime) pendingTime.textContent = formatElapsed(elapsed);
   $('#job-hint').textContent = waitingHint(elapsed);
 }
@@ -1582,7 +1801,7 @@ function stopJobTicker(): void {
 
 function updateProgress(progress: JobProgress): void {
   $('#job-label').textContent = progress.label;
-  const pendingLabel = document.querySelector('.answer.is-pending .pending-label');
+  const pendingLabel = document.querySelector('.is-pending .pending-label');
   if (pendingLabel) pendingLabel.textContent = progress.label;
   const total = Math.max(1, progress.total);
   const completed = Math.min(Math.max(0, progress.completed), total);
@@ -1705,7 +1924,12 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
       currentSettings.baseUrl === settings.baseUrl &&
       currentSettings.model === settings.model &&
       currentSettings.temperature === settings.temperature;
-    if (sameProvider && !controller.signal.aborted && version === state.loadVersion) {
+    if (
+      sameProvider &&
+      request.task !== 'retell' &&
+      !controller.signal.aborted &&
+      version === state.loadVersion
+    ) {
       try {
         await writeCache(key, result);
       } catch {
@@ -2135,8 +2359,8 @@ function appendLibraryResults(query: string, matches: LibraryMatch[]): void {
 
 /** Earlier exchanges sent along with a question, so a follow-up can refer back to them. */
 const HISTORY_TURNS = 4;
-/** The mascot's head gives answers a face; while a reply is pending it tilts and glances about. */
-const ANSWER_HEAD = `<div class="answer-head"><span class="ai-avatar" aria-hidden="true">${MASCOT_AVATAR}</span><span class="answer-label">旁听 AI</span></div>`;
+/** The mascot's head gives answers a face; while a reply is pending it blinks faster. */
+const ANSWER_HEAD = `<div class="answer-head"><span class="ai-avatar" aria-hidden="true">${MASCOT_HEAD}</span><span class="answer-label">旁听 AI</span></div>`;
 
 /**
  * The viewer's side of an exchange, as in any chat: who asked, then what. The name sits outside
@@ -2603,6 +2827,10 @@ function bindEvents(): void {
       void ask(data.question).catch((error: unknown) => notice(errorMessage(error), true));
     }
     if (data.guide !== undefined) toggleGuide(Number(data.guide));
+    if (data.retellAttempt) {
+      shownAttempt = data.retellAttempt;
+      renderRetell();
+    }
     if ('generateGlossary' in data) {
       showTab('glossary');
       void generateGlossary().catch((error: unknown) => notice(errorMessage(error), true));
@@ -2687,6 +2915,9 @@ function bindEvents(): void {
     if (!target?.closest('#explain-bubble')) hideExplain();
   });
   on('#clip-current', 'click', () => clipActiveCue());
+  on('#retell-target', 'change', () => chooseRetellTarget($<HTMLSelectElement>('#retell-target').value));
+  on('#retell-text', 'input', () => updateRetellActions());
+  on('#retell-submit', 'click', () => submitRetell());
   on('#notes-clear', 'click', async () => {
     state.clips = [];
     renderClips();

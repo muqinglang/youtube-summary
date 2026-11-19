@@ -44,7 +44,7 @@ export const accountCloud: Cloud = {
 };
 
 /** Everything on this machine that is a copy of one account's own data. */
-const ACCOUNT_PREFIXES = [PREFIX, 'favorites:'];
+const ACCOUNT_PREFIXES = [PREFIX, 'favorites:', 'retell:'];
 
 function key(videoId: string): string {
   return `${PREFIX}${videoId}`;

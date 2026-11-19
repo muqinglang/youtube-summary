@@ -156,6 +156,7 @@ interface ProviderData {
   sourceCues?: SourceCue[];
   userPreferences?: string;
   question?: string;
+  retelling?: string;
   language?: string;
 }
 export interface ProviderCall {
@@ -255,7 +256,17 @@ export async function startProvider() {
               }
             : system.includes('Answer the user question')
               ? { text: '先核对证据，再采取行动。', citations: [{ start: 20, label: '核对证据' }] }
-              : SUMMARY;
+              : system.includes('Feynman technique')
+                ? {
+                    verdict: 'partial',
+                    feedback: '抓到了要做决定，但把核对证据说反了。',
+                    missed: [{ point: '做决定之前先核对证据', start: 20 }],
+                    corrections: [
+                      { original: 'The speaker say', corrected: 'The speaker says', note: '主语是单数' },
+                    ],
+                    better: 'The speaker says we should check the evidence before we decide.',
+                  }
+                : SUMMARY;
         const send = () =>
           response.writeHead(200, { 'Content-Type': 'application/json' }).end(
             JSON.stringify(

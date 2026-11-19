@@ -285,6 +285,65 @@ describe('AI workflows', () => {
     expect(snapped.answer.citations[0]!.start).toBe(10);
   });
 
+  it('reviews a retelling against the video, with the learner’s words last and times snapped', async () => {
+    const client = clientReturning({
+      verdict: 'PARTIAL',
+      feedback: '讲到了第一点，漏了第二点。',
+      missed: [{ point: '第二个观点', start: '0:11' }],
+      corrections: [{ original: 'he say', corrected: 'he says', note: '第三人称单数' }, { bad: true }],
+      better: 'First, ... Second, ...',
+    });
+    const result = await runAi(
+      {
+        task: 'retell',
+        video,
+        transcript: transcript(),
+        language: '简体中文',
+        question: 'What are the two ideas?',
+        reference: 'First and second.',
+        text: 'He say the first idea is important.',
+      },
+      DEFAULT_SETTINGS,
+      signal(),
+      undefined,
+      client,
+    );
+    expect(client.json).toHaveBeenCalledTimes(1);
+    const data = vi.mocked(client.json).mock.calls[0]![1] as Record<string, unknown>;
+    expect(Object.keys(data)).toEqual([
+      'videoTitle',
+      'language',
+      'sourceCues',
+      'question',
+      'referenceAnswer',
+      'retelling',
+    ]);
+    if (result.task !== 'retell') throw new Error('expected a review');
+    expect(result.review.verdict).toBe('partial');
+    // "0:11" is read as 11 seconds and snapped to the cue that really starts at 10.
+    expect(result.review.missed).toEqual([{ point: '第二个观点', start: 10 }]);
+    expect(result.review.corrections).toEqual([
+      { original: 'he say', corrected: 'he says', note: '第三人称单数' },
+    ]);
+    // A verdict the model garbled is never read as a pass.
+    const garbled = await runAi(
+      {
+        task: 'retell',
+        video,
+        transcript: transcript(),
+        language: '简体中文',
+        question: '',
+        text: 'The video is about two ideas.',
+      },
+      DEFAULT_SETTINGS,
+      signal(),
+      undefined,
+      clientReturning({ verdict: 'great', feedback: 'ok', missed: [], corrections: [], better: '' }),
+    );
+    if (garbled.task !== 'retell') throw new Error('expected a review');
+    expect(garbled.review.verdict).toBe('partial');
+  });
+
   it('answers from the whole transcript in one call, transcript first and follow-ups after', async () => {
     const longCues = Array.from({ length: 5 }, (_, index) => ({
       id: `cue-${index}`,

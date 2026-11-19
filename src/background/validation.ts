@@ -7,6 +7,7 @@ import type {
   MindMapNode,
   Outline,
   OutlineVerdict,
+  RetellReview,
   Summary,
 } from '../shared/types';
 
@@ -91,6 +92,15 @@ export const aiRequestSchema: z.ZodType<AiRequest> = z.discriminatedUnion('task'
     language,
   }),
   z.object({ task: z.literal('translate'), transcript: transcriptSchema, language }),
+  z.object({
+    task: z.literal('retell'),
+    video: videoSchema,
+    transcript: transcriptSchema,
+    question: z.string().trim().max(600),
+    reference: z.string().max(2000).optional(),
+    text: z.string().trim().min(1).max(8000),
+    language,
+  }),
   z.object({
     task: z.literal('ask'),
     video: videoSchema,
@@ -306,6 +316,27 @@ export const explanationSchema: z.ZodType<Explanation> = z.object({
 export const answerSchema = z.object({
   text: outputText(20000),
   citations: outputArray(z.object({ start: outputSeconds, label: outputText(500) }), 30),
+});
+
+export const retellReviewSchema: z.ZodType<RetellReview> = z.object({
+  verdict: z
+    .preprocess(
+      (value) => (typeof value === 'string' ? value.trim().toLowerCase() : value),
+      z.enum(['clear', 'partial', 'unclear']),
+    )
+    // Passing has to be earned: an unreadable verdict never counts as one.
+    .catch('partial'),
+  feedback: outputText(2000),
+  missed: outputArray(z.object({ point: outputText(500), start: outputSeconds }), 8),
+  corrections: outputArray(
+    z.object({
+      original: outputText(500),
+      corrected: outputText(500),
+      note: outputText(500, false),
+    }),
+    12,
+  ),
+  better: outputText(4000, false),
 });
 
 export interface Digest {
