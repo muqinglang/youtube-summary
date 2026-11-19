@@ -2,7 +2,7 @@
   "manifest_version": 3,
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAkc/6T9fC9xyMX9zu3mTyRl9zxdMarlmZ28Xq2dTADo8LMpqwQlf+7o/7dvWRXrKFgCoPzLoF6dZYkGlJ9KU9Gl9JWVPxvDQVKivem2gfEgNjSJAjOoJiw20Q5rGTxSah9M4lm+pYpyev9aaUWZezWrSvICMtd5tbVQkGukADMkgHH1cVCbYfH05lANUo7j4jscJLrWfP88kS8gjBlEpV05Yh/cLUAt3HXU4D9i6NuTJTjhBO3IA9IEgJMDY5MnjX0mb+/4W0mFO9KR9ZPzCjJJnbNpvgOthIDcNKWoVFgKv2YK0zC8QCDigcDMhVWHgQXm0KKYSmzT12RbmP8XBq6QIDAQAB",
   "name": "旁听 Sidenote - YouTube AI 学习助手",
-  "description": "把 YouTube 视频变成英语学习材料：双语字幕随播放逐句翻译，AI 提出引导问题并点评英语复述；收藏视频，在学习中心查看和搜索笔记。",
+  "description": "带着问题看懂 YouTube 视频：双语字幕、AI 引导问题与问答，用英语复述并获得点评；收藏视频，在学习中心整理笔记。",
   "version": "0.8.3",
   "minimum_chrome_version": "130",
   "permissions": [
