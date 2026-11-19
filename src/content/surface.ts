@@ -1,4 +1,11 @@
-/** A small page entry; the video and learning tools live in a separate extension tab. */
+import { LISTENER_ICON } from '../shared/listener-icon';
+
+const TITLE = 'Sidenote AI · Open in study page';
+
+/**
+ * A small page entry; the video and learning tools live in a separate extension tab. A round icon
+ * the size of YouTube's own buttons, in the brand gold of the toolbar icon so it is easy to find.
+ */
 export class LearningLauncher {
   private readonly host = document.createElement('div');
   private readonly button = document.createElement('button');
@@ -11,18 +18,20 @@ export class LearningLauncher {
       :host { all: initial; display: inline-flex; flex: 0 0 auto; align-self: center;
         margin-inline-end: 8px; vertical-align: middle; }
       :host([hidden]) { display: none; }
-      button { display: inline-flex; align-items: center; justify-content: center; gap: 7px;
-        height: 36px; box-sizing: border-box; padding: 0 13px; border: 1px solid #e1b447;
-        border-radius: 18px; background: #f4ca64; color: #211b0f;
-        font: 600 14px/1 system-ui, 'Microsoft YaHei', sans-serif; white-space: nowrap; cursor: pointer; }
-      button::before { content: 's.'; font-size: 20px; font-weight: 800; }
+      button { position: relative; display: inline-grid; place-items: center; width: 36px; height: 36px;
+        box-sizing: border-box; padding: 0; border: 0; border-radius: 50%; background: #f4ca64;
+        color: #211b0f; cursor: pointer; --gold: #211b0f; }
       button:hover { background: #ffdc82; }
-      button:disabled { opacity: .65; cursor: wait; }
-      button:focus-visible { outline: 2px solid #987013; outline-offset: 3px; }
+      svg { width: 24px; height: 24px; }
+      button:disabled { opacity: .5; cursor: wait; }
+      button:focus-visible { outline: 2px solid #987013; outline-offset: 2px; }
+      /* No words to change on an icon: a failure shows as a dot, its reason in the tooltip. */
+      button.is-error::after { content: ''; position: absolute; top: 2px; right: 2px; width: 8px;
+        height: 8px; border-radius: 50%; background: #e53935; }
     `;
     this.button.type = 'button';
-    this.button.textContent = 'Sidenote AI';
-    this.button.title = 'Open this video in the study page';
+    this.button.innerHTML = LISTENER_ICON;
+    this.button.title = TITLE;
     this.button.setAttribute('aria-label', 'Open the Sidenote study page');
     this.button.addEventListener('click', onOpen);
     root.append(style, this.button);
@@ -52,13 +61,13 @@ export class LearningLauncher {
   setBusy(busy: boolean) {
     this.button.disabled = busy;
   }
-  reportError(message: string, label = 'Sidenote · try again') {
+  reportError(message: string) {
     this.button.title = message;
-    this.button.textContent = label;
+    this.button.classList.add('is-error');
   }
   clearError() {
-    this.button.title = 'Open this video in the study page';
-    this.button.textContent = 'Sidenote AI';
+    this.button.title = TITLE;
+    this.button.classList.remove('is-error');
   }
   destroy() {
     this.host.remove();

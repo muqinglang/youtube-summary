@@ -26,9 +26,7 @@ const READER = `<g class="reader" fill="none" stroke="currentColor" stroke-width
   </g>
 </g>`;
 
-/** Small sizes show only the head: a whole figure at 28px is a smudge. */
 export const MASCOT_AVATAR = `<svg class="mascot-icon" viewBox="4 8 60 60" focusable="false">${READER}</svg>`;
-export const MASCOT_HEAD = `<svg class="mascot-icon mascot-head" viewBox="28 7 24 26" focusable="false">${READER}</svg>`;
 
 /** The reader with the bulb glowing on and off above three dots: a long job's waiting card. */
 export const MASCOT_LOADING = `<svg class="mascot-loading" viewBox="4 8 60 74" focusable="false">${READER}

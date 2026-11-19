@@ -1,5 +1,6 @@
 import '../shared/zod-setup';
-import { MASCOT_AVATAR, MASCOT_HEAD, MASCOT_LOADING } from './mascot';
+import { LISTENER_ICON } from '../shared/listener-icon';
+import { MASCOT_AVATAR, MASCOT_LOADING } from './mascot';
 import { buildSrt, buildSubtitleMarkdown, subtitleLines } from '../core/exports';
 import { findCueIndex, formatTime, parseTranscript } from '../core/transcript';
 import { getOriginPattern } from '../shared/endpoint';
@@ -2458,7 +2459,7 @@ function appendLibraryResults(query: string, matches: LibraryMatch[]): void {
 /** Earlier exchanges sent along with a question, so a follow-up can refer back to them. */
 const HISTORY_TURNS = 4;
 /** The mascot's head gives answers a face; while a reply is pending it blinks faster. */
-const ANSWER_HEAD = `<div class="answer-head"><span class="ai-avatar" aria-hidden="true">${MASCOT_HEAD}</span><span class="answer-label">Sidenote AI</span></div>`;
+const ANSWER_HEAD = `<div class="answer-head"><span class="ai-avatar" aria-hidden="true">${LISTENER_ICON}</span><span class="answer-label">Sidenote AI</span></div>`;
 
 /**
  * The viewer's side of an exchange, as in any chat: who asked, then what. The name sits outside

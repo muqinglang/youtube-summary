@@ -52,7 +52,7 @@ async function openLearning() {
     // After the extension updates, an open page still runs the old copy, which can no longer reach
     // it. Retrying cannot help; only reloading the page brings in the new one.
     if (!chrome.runtime?.id)
-      launcher.reportError('Sidenote was updated. Refresh YouTube to use it.', 'Sidenote · refresh the page');
+      launcher.reportError('Sidenote was updated. Refresh YouTube to use it.');
     else
       launcher.reportError(
         error instanceof Error ? error.message : 'Could not open the study page. Refresh YouTube and try again.',

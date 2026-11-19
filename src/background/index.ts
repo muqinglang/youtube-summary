@@ -28,6 +28,9 @@ import type { AiRequest, AiResult, Reply, RuntimeRequest } from '../shared/types
 
 const jobs = new Map<string, { controller: AbortController; owner: object }>();
 const ready = restrictStorageAccess();
+// Requests still wait on `ready` and fail if it failed; this only keeps the rejection from also
+// surfacing as uncaught, e.g. "No SW" when the extension is reloaded mid-call.
+ready.catch(() => undefined);
 // Player identity setup is independent: a failure must not disable settings or AI.
 void ensureEmbedIdentity().catch(() => undefined);
 observeCaptionRequests();
@@ -331,7 +334,7 @@ chrome.action.onClicked.addListener((tab) => {
   // Away from a YouTube video there is nothing to open a learning page for, so the icon opens
   // the learning center instead.
   if (!youtubeVideoId(tab.pendingUrl ?? tab.url)) {
-    void chrome.tabs.create({ url: chrome.runtime.getURL('center.html') });
+    void chrome.tabs.create({ url: chrome.runtime.getURL('center.html') }).catch(() => undefined);
     return;
   }
   const tabId = tab.id;
@@ -340,10 +343,10 @@ chrome.action.onClicked.addListener((tab) => {
     .then((current) => ready.then(() => openLearningFromTab(current)))
     .then(() => chrome.action.setBadgeText({ tabId, text: '' }))
     .catch(() => {
-      void chrome.action.setBadgeText({ tabId, text: '!' });
-      void chrome.action.setTitle({
-        tabId,
-        title: 'Open a YouTube video, refresh it, then tap Sidenote again.',
-      });
+      // The tab may be gone, or the worker reloading; a missed badge is not worth an error.
+      void chrome.action.setBadgeText({ tabId, text: '!' }).catch(() => undefined);
+      void chrome.action
+        .setTitle({ tabId, title: 'Open a YouTube video, refresh it, then tap Sidenote again.' })
+        .catch(() => undefined);
     });
 });

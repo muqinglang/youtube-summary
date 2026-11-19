@@ -266,7 +266,16 @@ test('independent learning page: source untouched, embedded playback, real API, 
   await expect(
     source.locator('#sidenote-launcher + segmented-like-dislike-button-view-model'),
   ).toHaveCount(1);
-  await expect(launcher).toHaveText(/Sidenote\s*AI/);
+  // A round icon the size of YouTube's own buttons, named for assistive tech and in its tooltip.
+  await expect(launcher.locator('svg')).toBeVisible();
+  // Polled and rounded: the box is read as the shadow styles land, and may carry sub-pixels.
+  await expect
+    .poll(async () => {
+      const box = await launcher.boundingBox();
+      return box && [Math.round(box.width), Math.round(box.height)];
+    })
+    .toEqual([36, 36]);
+  await expect(launcher).toHaveAttribute('title', /Sidenote AI/);
   await expect(launcher).not.toHaveCSS('position', 'fixed');
   await expect(source.locator('iframe')).toHaveCount(0);
   await expect(source.locator('html')).not.toHaveAttribute('data-sidenote-open');

@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <!-- Sidenote: a learner in headphones, 旁听. Rendered to extension/icons: 16/32/48 full bleed; 128 as 96x96 art with 16px clear padding, as the Chrome Web Store asks.
+       The drawing spans y 2.3-18.7, so it is scaled to 0.84 and moved to sit in the middle of the tile. The mouth is thin: at 16px a full-weight one merges with the eyes. -->
+  <rect width="24" height="24" rx="5.5" fill="#f4ca64"/>
+  <g transform="translate(1.92 3.18) scale(0.84)" fill="none" stroke="#211b0f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M7 11c0-3.5 2.2-5.5 5-5.5s5 2 5 5.5c-1.5-1.6-3.3-2.3-5-2.3S8.5 9.4 7 11Z" fill="#211b0f" stroke="none"/>
+    <circle cx="12" cy="12.5" r="5.3"/>
+    <circle cx="10.1" cy="12.6" r=".9" fill="#211b0f" stroke="none"/>
+    <circle cx="13.9" cy="12.6" r=".9" fill="#211b0f" stroke="none"/>
+    <path d="M10.6 15.1q1.4 .9 2.8 0" stroke-width="1.1"/>
+    <path d="M4.2 13V11a7.8 7.8 0 0 1 15.6 0v2"/>
+    <rect x="3" y="12" width="2.6" height="4.6" rx="1.2" fill="#211b0f"/>
+    <rect x="18.4" y="12" width="2.6" height="4.6" rx="1.2" fill="#211b0f"/>
+  </g>
+</svg>
