@@ -57,7 +57,6 @@ describe('private settings', () => {
       model: 'saved-model',
       rememberKey: true,
       targetLanguage: '日本語',
-      prompt: 'Saved prompt',
       temperature: 0.7,
     };
     local.data['sidenote:apiKey'] = { value: 'saved-key', origin: 'https://example.com' };
@@ -68,7 +67,7 @@ describe('private settings', () => {
       provider: 'custom',
       hasApiKey: true,
     });
-    await saveSettings({ prompt: 'Updated prompt' });
+    await saveSettings({ targetLanguage: 'English' });
     expect(local.data['sidenote:settings']).toMatchObject({ translationEngine: 'auto' });
     expect((await getPrivateSettings()).apiKey).toBe('saved-key');
   });
@@ -94,19 +93,19 @@ describe('private settings', () => {
   it.each(['unsupported', '', 'AI', null, true, {}])(
     'rejects invalid translation engine %j without partially saving',
     async (translationEngine) => {
-      await saveSettings({ translationEngine: 'google', prompt: 'Keep this prompt' });
+      await saveSettings({ translationEngine: 'google', targetLanguage: '日本語' });
       const before = structuredClone(local.data);
 
       await expect(
         saveSettings({
           translationEngine: translationEngine as Settings['translationEngine'],
-          prompt: 'Never saved',
+          targetLanguage: 'Never saved',
         }),
       ).rejects.toThrow('翻译方式');
       expect(local.data).toEqual(before);
       expect(await getPublicSettings()).toMatchObject({
         translationEngine: 'google',
-        prompt: 'Keep this prompt',
+        targetLanguage: '日本語',
       });
     },
   );
@@ -123,7 +122,7 @@ describe('private settings', () => {
     });
     expect(session.data['sidenote:apiKey']).toBeUndefined();
     expect((await getPrivateSettings()).apiKey).toBe('private-test-key');
-    await saveSettings({ apiKey: '', prompt: 'Changed' });
+    await saveSettings({ apiKey: '', targetLanguage: 'English' });
     expect((await getPrivateSettings()).apiKey).toBe('private-test-key');
   });
 
@@ -178,7 +177,7 @@ describe('private settings', () => {
 
   it('does not resurrect a key when another panel clears it during a settings save', async () => {
     await saveSettings({ apiKey: 'private-test-key' });
-    const save = saveSettings({ prompt: 'New prompt' });
+    const save = saveSettings({ targetLanguage: 'English' });
     const clear = clearKey();
     await Promise.all([save, clear]);
     expect((await getPrivateSettings()).apiKey).toBe('');
@@ -239,9 +238,9 @@ describe('private settings', () => {
     expect(getOriginPattern('http://localhost:8181/v1')).toBe('http://localhost/*');
   });
 
-  it('rejects oversized prompts and invalid settings instead of partially saving', async () => {
+  it('rejects oversized values and invalid settings instead of partially saving', async () => {
     await expect(
-      saveSettings({ prompt: 'a'.repeat(8001), apiKey: 'never-saved' }),
+      saveSettings({ targetLanguage: 'a'.repeat(101), apiKey: 'never-saved' }),
     ).rejects.toThrow();
     expect((await getPublicSettings()).hasApiKey).toBe(false);
     await expect(saveSettings({ temperature: -1 })).rejects.toThrow();
@@ -268,7 +267,7 @@ describe('private settings', () => {
       local.data['sidenote:settings'] = {
         baseUrl: provider.baseUrl,
         model: provider.defaultModel,
-        prompt: 'Keep my prompt',
+        targetLanguage: '日本語',
       };
       session.data['sidenote:apiKey'] = {
         value: 'legacy-key',
@@ -278,7 +277,7 @@ describe('private settings', () => {
         provider: provider.id,
         model: provider.defaultModel,
         apiKey: 'legacy-key',
-        prompt: 'Keep my prompt',
+        targetLanguage: '日本語',
       });
     },
   );

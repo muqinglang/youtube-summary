@@ -78,7 +78,6 @@ export function createApp(options: AppOptions): FastifyInstance {
     translationEngine: 'ai',
     autoTranslate: false,
     targetLanguage: '简体中文',
-    prompt: '',
     temperature: 0.3,
   };
   const ai = gateway ?? createGateway(store, settings);

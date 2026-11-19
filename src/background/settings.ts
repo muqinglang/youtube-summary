@@ -35,8 +35,6 @@ export const DEFAULT_SETTINGS: Settings = {
   translationEngine: 'auto',
   autoTranslate: true,
   targetLanguage: '简体中文',
-  // The 深度学习 preset, so the default and the button that restores it say the same thing.
-  prompt: '面向第一次接触这个话题的人：把每章的观点讲透，遇到术语先解释再用，保留讲者给出的例子和数字。',
   temperature: 0.3,
 };
 
@@ -53,7 +51,6 @@ const settingsSchema = z.object({
   translationEngine: z.enum(['auto', 'google', 'ai']),
   autoTranslate: z.boolean(),
   targetLanguage: z.string().trim().min(1).max(100),
-  prompt: z.string().max(8000),
   temperature: z.number().min(0).max(2),
 });
 

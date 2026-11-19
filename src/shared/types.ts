@@ -222,7 +222,6 @@ export interface Settings {
   translationEngine: 'auto' | 'google' | 'ai';
   autoTranslate: boolean;
   targetLanguage: string;
-  prompt: string;
   temperature: number;
 }
 
@@ -266,6 +265,11 @@ export interface JobProgress {
   label: string;
 }
 
+/**
+ * `summarize` and `outline` are no longer offered by the extension. They stay because the hosted
+ * server shares this code and published versions (0.8.1, 0.8.2) still send them; drop them once
+ * those versions are gone.
+ */
 export type AiRequest =
   | {
       task: 'summarize';

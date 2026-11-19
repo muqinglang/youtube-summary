@@ -40,7 +40,6 @@ const SETTINGS: Settings = {
   translationEngine: 'ai',
   autoTranslate: false,
   targetLanguage: '简体中文',
-  prompt: '',
   temperature: 0.3,
 };
 

@@ -402,7 +402,7 @@ ${taskInstruction}`,
       progress.done('章节整理完成');
     }
     if (reduced.length >= digests.length)
-      throw new AiError('中间总结过长，请缩短自定义提示词后重试。');
+      throw new AiError('视频太长，压缩后的内容仍超出模型上限，请换用上下文更长的模型后重试。');
     digests = reduced;
   }
   return { payload: { sourceDigests: digests }, analysed, total: sources.length };

@@ -98,10 +98,10 @@ function responseContent(raw: unknown, protocol: ModelProtocol): string {
     const parsed = responsesEnvelope.safeParse(raw);
     if (!parsed.success) throw new AiError('AI 服务返回了无效的 Responses 响应。');
     if (parsed.data.incomplete_details?.reason.includes('max_output_tokens'))
-      throw new RepairableError('AI 输出被截断，请缩短总结要求后重试。', TRUNCATED_HINT);
+      throw new RepairableError('AI 输出被截断，请重试。', TRUNCATED_HINT);
     const blocks = parsed.data.output.flatMap((item) => item.content ?? []);
     if (blocks.some((block) => block.type === 'refusal'))
-      throw new AiError('AI 未完成此请求，请调整问题或总结要求后重试。');
+      throw new AiError('AI 未完成此请求，请调整问题后重试。');
     // Reasoning items carry no text of their own, so an empty answer is a real failure.
     const text = blocks
       .filter((block) => block.type === 'output_text')
@@ -114,9 +114,9 @@ function responseContent(raw: unknown, protocol: ModelProtocol): string {
     const parsed = anthropicEnvelope.safeParse(raw);
     if (!parsed.success) throw new AiError('Claude 服务返回了无效的 Messages 响应。');
     if (parsed.data.stop_reason === 'max_tokens')
-      throw new RepairableError('AI 输出被截断，请缩短总结要求后重试。', TRUNCATED_HINT);
+      throw new RepairableError('AI 输出被截断，请重试。', TRUNCATED_HINT);
     if (parsed.data.stop_reason === 'refusal' || parsed.data.stop_details?.type === 'refusal')
-      throw new AiError('Claude 未完成此请求，请调整问题或总结要求后重试。');
+      throw new AiError('Claude 未完成此请求，请调整问题后重试。');
     if (!['end_turn', 'stop_sequence'].includes(parsed.data.stop_reason ?? ''))
       throw new AiError('Claude 尚未返回完整结果，未保存本次输出，请重试。');
     const blocks = parsed.data.content.filter((block) => block.type === 'text');
@@ -128,7 +128,7 @@ function responseContent(raw: unknown, protocol: ModelProtocol): string {
   if (!parsed.success) throw new AiError('AI 服务返回了无效的 Chat Completions 响应。');
   const choice = parsed.data.choices[0]!;
   if (choice.finish_reason === 'length')
-    throw new RepairableError('AI 输出被截断，请缩短总结要求后重试。', TRUNCATED_HINT);
+    throw new RepairableError('AI 输出被截断，请重试。', TRUNCATED_HINT);
   return choice.message.content;
 }
 
