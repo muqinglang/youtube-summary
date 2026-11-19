@@ -1,6 +1,6 @@
 # 旁听 Sidenote · YouTube AI 学习插件
 
-Chrome / Edge Manifest V3 扩展，把 YouTube 视频变成可检索、可复习的学习笔记。当前版本 `0.8.2`。
+Chrome / Edge Manifest V3 扩展，把 YouTube 视频变成可检索、可复习的学习笔记。当前版本 `0.8.3`。
 
 打开独立学习页：左侧是视频与双语字幕，右侧按「引导提问｜字幕｜问答｜复述」切换，底部是术语和笔记；另有「学习中心」集中查看收藏的视频和全部笔记。双语字幕默认免 Key 直接可用；引导提问、术语、划词解释、问答和复述点评使用你自己的 OpenAI、DeepSeek 或 Claude API Key。
 

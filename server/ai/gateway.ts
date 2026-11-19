@@ -37,6 +37,8 @@ export async function artifactKey(
     fingerprint,
   };
   if (request.task === 'summarize') return sha256({ ...base, prompt: request.prompt.trim() });
+  // Guides gained an English copy of each question; ones made before that are not reused.
+  if (request.task === 'guide') return sha256({ ...base, bilingual: 2 });
   // Two words in one window share a fingerprint; without the term they would share an answer.
   if (request.task === 'explain')
     return sha256({ ...base, term: request.term.trim(), mode: request.mode ?? 'term' });

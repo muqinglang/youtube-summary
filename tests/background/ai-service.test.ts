@@ -66,7 +66,7 @@ describe('AI workflows', () => {
       userPreferences: '请详细解释案例',
       sourceCues: cues.map(({ id, start, text }) => ({ id, start, text })),
     });
-    expect(progress).toHaveBeenLastCalledWith({ completed: 1, total: 1, label: '总结完成' });
+    expect(progress).toHaveBeenLastCalledWith({ completed: 1, total: 1, label: 'Summary done' });
   });
 
   it('snaps approximate timestamps in chapters and mindmap nodes to real evidence starts', async () => {
@@ -129,16 +129,16 @@ describe('AI workflows', () => {
       undefined,
       clientReturning({
         questions: [
-          { question: '后面才回答的问题？', start: 99, answer: '第二个答案。' },
-          { question: '开头就回答的问题？', start: 0, answer: '第一个答案。' },
+          { question: '后面才回答的问题？', start: 99, answer: '第二个答案。', questionEn: 'Later?', answerEn: 'Second.' },
+          { question: '开头就回答的问题？', start: 0, answer: '第一个答案。', questionEn: 'First?', answerEn: 'First.' },
         ],
       }),
     );
     if (result.task !== 'guide') throw new Error('expected guide');
     // Allowed cue starts are [0, 10]; 99 snaps to 10 and the pair is sorted chronologically.
     expect(result.guide.questions).toEqual([
-      { question: '开头就回答的问题？', start: 0, answer: '第一个答案。' },
-      { question: '后面才回答的问题？', start: 10, answer: '第二个答案。' },
+      { question: '开头就回答的问题？', start: 0, answer: '第一个答案。', questionEn: 'First?', answerEn: 'First.' },
+      { question: '后面才回答的问题？', start: 10, answer: '第二个答案。', questionEn: 'Later?', answerEn: 'Second.' },
     ]);
   });
 
@@ -252,7 +252,7 @@ describe('AI workflows', () => {
           undefined,
           clientReturning({ translations }),
         ),
-      ).rejects.toThrow('翻译缺少字幕');
+      ).rejects.toThrow('missed lines');
     },
   );
 
@@ -385,7 +385,7 @@ describe('AI workflows', () => {
     ]);
     if (result.task !== 'ask') throw new Error('expected answer');
     expect(result.answer.citations[0]!.start).toBe(40);
-    expect(progress).toHaveBeenLastCalledWith({ completed: 1, total: 1, label: '回答完成' });
+    expect(progress).toHaveBeenLastCalledWith({ completed: 1, total: 1, label: 'Answered' });
     // A custom endpoint takes the same single call while the transcript stays under its lower limit.
     const custom = clientReturning({ text: 'Answer.', citations: [] });
     await runAi(
@@ -450,14 +450,14 @@ describe('AI workflows', () => {
     const mismatch = request();
     mismatch.transcript.videoId = 'other';
     await expect(runAi(mismatch, DEFAULT_SETTINGS, signal(), undefined, client)).rejects.toThrow(
-      '不匹配',
+      'do not match',
     );
     await expect(runAi(request([]), DEFAULT_SETTINGS, signal(), undefined, client)).rejects.toThrow(
-      '格式不正确',
+      'malformed',
     );
     await expect(
       runAi(request([cues[0]!, cues[0]!]), DEFAULT_SETTINGS, signal(), undefined, client),
-    ).rejects.toThrow('格式不正确');
+    ).rejects.toThrow('malformed');
     expect(client.json).not.toHaveBeenCalled();
   });
 
@@ -567,7 +567,7 @@ describe('glossary', () => {
     );
     if (result.task !== 'glossary') throw new Error('expected glossary');
     expect(result.glossary.terms.length).toBeGreaterThan(0);
-    expect(result.notice).toContain('术语可能不全');
+    expect(result.notice).toContain('glossary may be incomplete');
   });
 });
 
@@ -605,7 +605,7 @@ describe('long-video resilience', () => {
     expect(digests()).toBe(5);
     expect(result.summary).toBeDefined();
     // What was lost is reported; how the work was divided up to lose it is not the reader's problem.
-    expect(result.notice).toContain('结果可能不完整');
+    expect(result.notice).toContain('may be incomplete');
     expect(result.notice).not.toMatch(/\d+ 段/);
   });
 
@@ -689,7 +689,7 @@ describe('long-video resilience', () => {
     );
     if (result.task !== 'translate') throw new Error('expected translations');
     expect(result.translations).toEqual({ a: '译:a' });
-    expect(result.notice).toContain('没能翻译');
+    expect(result.notice).toContain('not translated');
   });
 });
 

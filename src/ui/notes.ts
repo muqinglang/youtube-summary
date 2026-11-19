@@ -79,7 +79,7 @@ interface StoredIndex {
 }
 
 /** The account is a trust boundary like any other: only well-formed entries reach the panel. */
-function isNoteVideo(value: unknown): value is NoteVideo {
+export function isNoteVideo(value: unknown): value is NoteVideo {
   if (typeof value !== 'object' || value === null) return false;
   const entry = value as Record<string, unknown>;
   return (
@@ -99,7 +99,7 @@ async function readIndex(): Promise<NoteVideo[]> {
 }
 
 /** Newest entry per video wins, so two machines editing different videos keep both. */
-function mergeIndex(...lists: NoteVideo[][]): NoteVideo[] {
+export function mergeIndex(...lists: NoteVideo[][]): NoteVideo[] {
   const byId = new Map<string, NoteVideo>();
   for (const entry of lists.flat()) {
     const seen = byId.get(entry.videoId);
@@ -193,7 +193,7 @@ export async function writeClips(videoId: string, clips: Clip[]): Promise<void> 
   if (!videoId) return;
   const trimmed = clips.slice(0, MAX_CLIPS);
   if (new TextEncoder().encode(JSON.stringify(trimmed)).length > MAX_BYTES)
-    throw new Error('笔记已超出存储上限，请先导出并删除部分卡片。');
+    throw new Error('Notes are over the storage limit. Export them, then delete some.');
   const stored: Stored = { clips: trimmed, updatedAt: Date.now() };
   await chrome.storage.local.set({ [key(videoId)]: stored });
   // Every write goes through here, so the index cannot fall behind what is actually kept.

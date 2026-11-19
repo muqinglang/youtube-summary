@@ -8,6 +8,13 @@ import {
   type Favorite,
 } from './favorites';
 import { accountCloud, readAllClips, syncClips, syncNoteIndex, type VideoClips } from './notes';
+import {
+  readAllAttempts,
+  syncAttempts,
+  syncRetellIndex,
+  type RetellAttempt,
+  type VideoAttempts,
+} from './retell';
 import { send } from './runtime';
 
 let favorites: Favorite[] = [];
@@ -24,6 +31,44 @@ let notesQuery = '';
 let notesStatus = '';
 /** How many of the account's other videos one visit fetches. */
 const NOTE_PULL_LIMIT = 30;
+
+/** Long lists come a page at a time: a year of videos is too much to draw, or to scroll. */
+const PAGE_SIZE = { favorites: 24, notes: 10, retell: 10 } as const;
+type Section = keyof typeof PAGE_SIZE;
+const pages: Record<Section, number> = { favorites: 0, notes: 0, retell: 0 };
+
+/** This section's current page of `items`, with its pager drawn; out-of-range pages clamp. */
+function paginate<T>(section: Section, items: T[]): T[] {
+  const size = PAGE_SIZE[section];
+  const count = Math.max(1, Math.ceil(items.length / size));
+  const page = (pages[section] = Math.min(pages[section], count - 1));
+  const pager = $(`#${section}-pager`);
+  pager.hidden = count <= 1;
+  const step = (label: string, by: number, disabled: boolean) => {
+    const button = node('button', '', label);
+    button.dataset.pageSection = section;
+    button.dataset.pageStep = String(by);
+    button.disabled = disabled;
+    return button;
+  };
+  pager.replaceChildren(
+    step('‹ Prev', -1, page === 0),
+    node('span', '', `${page + 1} / ${count}`),
+    step('Next ›', 1, page === count - 1),
+  );
+  return items.slice(page * size, (page + 1) * size);
+}
+
+let retells: VideoAttempts[] = [];
+/** Retelling groups the reader opened; apart from `expanded`, since one video can be in both. */
+const retellExpanded = new Set<string>();
+let retellQuery = '';
+let retellStatus = '';
+const VERDICT_LABELS: Record<RetellAttempt['review']['verdict'], string> = {
+  clear: 'Clear',
+  partial: 'Partly clear',
+  unclear: 'Not clear yet',
+};
 
 function node<K extends keyof HTMLElementTagNameMap>(
   tag: K,
@@ -69,17 +114,17 @@ function card(entry: Favorite): HTMLElement {
   const notes = videos.find((video) => video.videoId === entry.videoId)?.clips.length ?? 0;
   const meta = [
     entry.author,
-    `收藏于 ${new Date(entry.savedAt).toLocaleDateString('zh-CN')}`,
-    notes ? `${notes} 条笔记` : '',
+    `Starred ${new Date(entry.savedAt).toLocaleDateString()}`,
+    notes ? `${notes} ${notes === 1 ? 'note' : 'notes'}` : '',
   ].filter(Boolean);
   const actions = node('div', 'video-actions');
   if (undoable.has(entry.videoId)) {
     article.classList.add('is-removed');
-    const undo = node('button', 'text-btn', '撤销');
+    const undo = node('button', 'text-btn', 'Undo');
     undo.dataset.undo = entry.videoId;
-    actions.append(node('span', 'muted', '已取消收藏'), undo);
+    actions.append(node('span', 'muted', 'Unstarred'), undo);
   } else {
-    const unsave = node('button', 'text-btn', '取消收藏');
+    const unsave = node('button', 'text-btn', 'Unstar');
     unsave.dataset.unsave = entry.videoId;
     actions.append(unsave);
   }
@@ -96,11 +141,11 @@ function renderFavorites(): void {
         !favoritesQuery ||
         `${entry.title} ${entry.author}`.toLocaleLowerCase().includes(favoritesQuery),
     );
-  $('#favorites-count').textContent = favorites.length ? `${favorites.length} 个视频` : '';
+  $('#favorites-count').textContent = favorites.length ? `${favorites.length} videos` : '';
   $('#favorites-badge').textContent = favorites.length ? String(favorites.length) : '';
   $('#favorites-empty').hidden = favorites.length + undoable.size > 0;
   $('#favorites-nomatch').hidden = !favoritesQuery || shown.length > 0;
-  $('#favorites-list').replaceChildren(...shown.map(card));
+  $('#favorites-list').replaceChildren(...paginate('favorites', shown).map(card));
 }
 
 function noteItem(videoId: string, clip: VideoClips['clips'][number]): HTMLElement {
@@ -108,7 +153,7 @@ function noteItem(videoId: string, clip: VideoClips['clips'][number]): HTMLEleme
   const time = node('button', 'note-time', formatTime(clip.start));
   time.dataset.open = videoId;
   time.dataset.start = String(clip.start);
-  time.title = '在学习页从这一秒开始';
+  time.title = 'Open the study page at this second';
   const body = node('div', 'note-body');
   body.append(node('p', 'note-text', clip.text));
   if (clip.translation) body.append(node('p', 'note-translation', clip.translation));
@@ -142,8 +187,8 @@ function renderNotes(): void {
     const summary = node('summary', 'note-summary');
     const count =
       clips.length === video.clips.length
-        ? `${clips.length} 条`
-        : `${clips.length} / ${video.clips.length} 条`;
+        ? `${clips.length}`
+        : `${clips.length} / ${video.clips.length}`;
     summary.append(node('span', 'video-title', title), node('span', 'muted', count));
     const list = node('ol', 'note-list');
     list.append(...clips.map((clip) => noteItem(video.videoId, clip)));
@@ -151,30 +196,144 @@ function renderNotes(): void {
     return [group];
   });
   $('#notes-count').textContent =
-    notesStatus || (total ? `${videos.length} 个视频 · ${total} 条` : '');
+    notesStatus || (total ? `${videos.length} videos · ${total} notes` : '');
   $('#notes-badge').textContent = total ? String(total) : '';
   $('#notes-empty').hidden = total > 0;
   $('#notes-nomatch').hidden = !notesQuery || groups.length > 0;
-  $('#notes-list').replaceChildren(...groups);
+  $('#notes-list').replaceChildren(...paginate('notes', groups));
+}
+
+function retellReview(videoId: string, attempt: RetellAttempt): HTMLElement {
+  const { review } = attempt;
+  const box = node('div', 'retell-review');
+  const heading = (text: string) => box.append(node('h4', '', text));
+  if (review.feedback) {
+    heading('Feedback');
+    box.append(node('p', '', review.feedback));
+  }
+  if (review.missed.length) {
+    heading('Missed');
+    const list = node('ul', '');
+    for (const item of review.missed) {
+      const row = node('li', '');
+      const time = node('button', 'note-time', `${formatTime(item.start)} ↗`);
+      time.dataset.open = videoId;
+      time.dataset.start = String(item.start);
+      time.title = 'Open the study page at this second';
+      row.append(time, node('span', '', item.point));
+      list.append(row);
+    }
+    box.append(list);
+  }
+  if (review.corrections.length) {
+    heading('English');
+    const list = node('ul', '');
+    for (const item of review.corrections) {
+      const row = node('li', '');
+      const line = node('span', '');
+      line.lang = 'en';
+      line.append(node('del', '', item.original), ' → ', node('ins', '', item.corrected));
+      if (item.note) line.append(node('small', '', item.note));
+      row.append(line);
+      list.append(row);
+    }
+    box.append(list);
+  }
+  if (review.better) {
+    heading('Clearer version');
+    const better = node('p', '', review.better);
+    better.lang = 'en';
+    box.append(better);
+  }
+  return box;
+}
+
+function retellItem(videoId: string, attempt: RetellAttempt): HTMLElement {
+  const item = node('li', 'note');
+  const verdict = node(
+    'span',
+    `verdict is-${attempt.review.verdict}`,
+    VERDICT_LABELS[attempt.review.verdict],
+  );
+  const body = node('div', 'note-body');
+  body.append(
+    node(
+      'p',
+      'retell-question',
+      `${attempt.question || 'Whole video'} · ${new Date(attempt.createdAt).toLocaleDateString()}`,
+    ),
+  );
+  const text = node('p', 'note-text', attempt.text);
+  text.lang = 'en';
+  body.append(text);
+  body.append(retellReview(videoId, attempt));
+  item.append(verdict, body);
+  return item;
+}
+
+function renderRetells(): void {
+  const total = retells.reduce((count, video) => count + video.attempts.length, 0);
+  const groups = retells.flatMap((video) => {
+    const title = titleOf(video.videoId, video.title);
+    const attempts =
+      !retellQuery || title.toLocaleLowerCase().includes(retellQuery)
+        ? video.attempts
+        : video.attempts.filter((attempt) =>
+            `${attempt.question}\n${attempt.text}\n${attempt.review.feedback}\n${attempt.review.better}`
+              .toLocaleLowerCase()
+              .includes(retellQuery),
+          );
+    if (!attempts.length) return [];
+    const group = node('details', 'note-group');
+    group.dataset.videoId = video.videoId;
+    group.open = Boolean(retellQuery) || retellExpanded.has(video.videoId);
+    group.addEventListener('toggle', () => {
+      if (retellQuery) return;
+      if (group.open) retellExpanded.add(video.videoId);
+      else retellExpanded.delete(video.videoId);
+    });
+    const summary = node('summary', 'note-summary');
+    const count =
+      attempts.length === video.attempts.length
+        ? `${attempts.length} · latest: ${VERDICT_LABELS[video.attempts[0]!.review.verdict]}`
+        : `${attempts.length} / ${video.attempts.length}`;
+    summary.append(node('span', 'video-title', title), node('span', 'muted', count));
+    const open = node('button', 'text-btn retell-open', 'Retell ↗');
+    open.dataset.open = video.videoId;
+    open.dataset.view = 'retell';
+    open.title = 'Open this video on the Retell tab';
+    const list = node('ol', 'note-list');
+    list.append(...attempts.map((attempt) => retellItem(video.videoId, attempt)));
+    group.append(summary, statusLine(), open, list);
+    return [group];
+  });
+  $('#retell-count').textContent =
+    retellStatus || (total ? `${retells.length} videos · ${total} attempts` : '');
+  $('#retell-badge').textContent = total ? String(total) : '';
+  $('#retell-empty').hidden = total > 0;
+  $('#retell-nomatch').hidden = !retellQuery || groups.length > 0;
+  $('#retell-list').replaceChildren(...paginate('retell', groups));
 }
 
 function render(): void {
   renderFavorites();
   renderNotes();
+  renderRetells();
 }
 
 async function openVideo(button: HTMLButtonElement): Promise<void> {
   const videoId = button.dataset.open ?? '';
   const start = button.dataset.start === undefined ? undefined : Number(button.dataset.start);
+  const view = button.dataset.view === 'retell' ? 'retell' : undefined;
   const status = button.closest('[data-video-id]')?.querySelector<HTMLElement>('.video-status');
   if (status) {
-    status.textContent = '正在打开 YouTube 页面，读取后进入学习页…';
+    status.textContent = 'Opening YouTube, then the study page…';
     status.classList.remove('is-error');
     status.hidden = false;
   }
   button.disabled = true;
   try {
-    await send({ type: 'learning:openVideo', videoId, start });
+    await send({ type: 'learning:openVideo', videoId, start, view });
     if (status) status.hidden = true;
   } catch (error) {
     if (status) {
@@ -219,7 +378,7 @@ async function pullNotes(): Promise<void> {
     .filter((video) => !videos.some((held) => held.videoId === video.videoId))
     .slice(0, NOTE_PULL_LIMIT);
   if (missing.length) {
-    notesStatus = `正在从账号载入另外 ${missing.length} 个视频的笔记…`;
+    notesStatus = `Loading notes for ${missing.length} more videos from your account…`;
     renderNotes();
     // One unreachable video must not stop the rest from arriving.
     for (const video of missing) await syncClips(video.videoId, accountCloud).catch(() => undefined);
@@ -228,9 +387,34 @@ async function pullNotes(): Promise<void> {
   await refreshNotes();
 }
 
+async function refreshRetells(): Promise<void> {
+  retells = await readAllAttempts();
+  renderRetells();
+}
+
+/** As with notes: this machine's first, then whatever the account's index says is elsewhere. */
+async function pullRetells(): Promise<void> {
+  const known = await syncRetellIndex(accountCloud).catch(() => []);
+  for (const video of known) if (video.title) indexTitles.set(video.videoId, video.title);
+  const missing = known
+    .filter((video) => !retells.some((held) => held.videoId === video.videoId))
+    .slice(0, NOTE_PULL_LIMIT);
+  if (missing.length) {
+    retellStatus = `Loading retellings for ${missing.length} more videos from your account…`;
+    renderRetells();
+    for (const video of missing)
+      await syncAttempts(video.videoId, accountCloud).catch(() => undefined);
+    retellStatus = '';
+  }
+  await refreshRetells();
+}
+
+const SECTIONS = ['favorites', 'notes', 'retell'];
+
 function route(): void {
-  const name = location.hash === '#notes' ? 'notes' : 'favorites';
-  for (const id of ['favorites', 'notes']) $(`#${id}`).hidden = id !== name;
+  const asked = location.hash.slice(1);
+  const name = SECTIONS.includes(asked) ? asked : 'favorites';
+  for (const id of SECTIONS) $(`#${id}`).hidden = id !== name;
   document.querySelectorAll('.center-nav a').forEach((link) => {
     if (link.getAttribute('href') === `#${name}`) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
@@ -240,20 +424,28 @@ function route(): void {
 async function start(): Promise<void> {
   route();
   videos = await readAllClips();
+  retells = await readAllAttempts();
   await refreshFavorites();
   favorites = await syncFavorites(accountCloud).catch(() => favorites);
   render();
-  await pullNotes();
+  await Promise.all([pullNotes(), pullRetells()]);
 }
 
 window.addEventListener('hashchange', route);
 $('#favorites-search').addEventListener('input', (event) => {
   favoritesQuery = (event.target as HTMLInputElement).value.trim().toLocaleLowerCase();
+  pages.favorites = 0;
   renderFavorites();
 });
 $('#notes-search').addEventListener('input', (event) => {
   notesQuery = (event.target as HTMLInputElement).value.trim().toLocaleLowerCase();
+  pages.notes = 0;
   renderNotes();
+});
+$('#retell-search').addEventListener('input', (event) => {
+  retellQuery = (event.target as HTMLInputElement).value.trim().toLocaleLowerCase();
+  pages.retell = 0;
+  renderRetells();
 });
 document.querySelector('main')!.addEventListener('click', (event) => {
   const target = (event.target as Element).closest<HTMLButtonElement>('button');
@@ -266,6 +458,12 @@ document.querySelector('main')!.addEventListener('click', (event) => {
     status.classList.add('is-error');
     status.hidden = false;
   };
+  if (data.pageSection && data.pageSection in pages) {
+    const section = data.pageSection as Section;
+    pages[section] += Number(data.pageStep);
+    render();
+    $(`#${section}`).scrollIntoView({ block: 'start' });
+  }
   if (data.open) void openVideo(target);
   if (data.unsave) void unsave(data.unsave, false).catch(failed);
   if (data.undo) void unsave(data.undo, true).catch(failed);
@@ -275,5 +473,6 @@ chrome.storage.onChanged.addListener((changes, area) => {
   if (area !== 'local') return;
   if (FAVORITES_KEY in changes) void refreshFavorites();
   if (Object.keys(changes).some((name) => name.startsWith('notes:'))) void refreshNotes();
+  if (Object.keys(changes).some((name) => name.startsWith('retell:'))) void refreshRetells();
 });
 void start();

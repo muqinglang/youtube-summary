@@ -21,9 +21,9 @@ export class LearningLauncher {
       button:focus-visible { outline: 2px solid #987013; outline-offset: 3px; }
     `;
     this.button.type = 'button';
-    this.button.textContent = '旁听 AI';
-    this.button.title = '在独立学习页打开视频';
-    this.button.setAttribute('aria-label', '打开旁听学习页面');
+    this.button.textContent = 'Sidenote AI';
+    this.button.title = 'Open this video in the study page';
+    this.button.setAttribute('aria-label', 'Open the Sidenote study page');
     this.button.addEventListener('click', onOpen);
     root.append(style, this.button);
   }
@@ -52,13 +52,13 @@ export class LearningLauncher {
   setBusy(busy: boolean) {
     this.button.disabled = busy;
   }
-  reportError(message: string, label = '旁听 · 请重试') {
+  reportError(message: string, label = 'Sidenote · try again') {
     this.button.title = message;
     this.button.textContent = label;
   }
   clearError() {
-    this.button.title = '在独立学习页打开视频';
-    this.button.textContent = '旁听 AI';
+    this.button.title = 'Open this video in the study page';
+    this.button.textContent = 'Sidenote AI';
   }
   destroy() {
     this.host.remove();

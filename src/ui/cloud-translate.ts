@@ -70,7 +70,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve, reject) => {
     const onAbort = () => {
       clearTimeout(timer);
-      reject(new DOMException('已取消', 'AbortError'));
+      reject(new DOMException('Cancelled', 'AbortError'));
     };
     const timer = setTimeout(() => {
       signal.removeEventListener('abort', onAbort);
@@ -105,15 +105,15 @@ async function request(
     if (!response.ok)
       throw new TranslateError(
         response.status === 429
-          ? 'Google 翻译请求过于频繁，请稍后再试，或切换「AI 字幕」。'
-          : `Google 翻译失败（HTTP ${response.status}），请重试或切换「AI 字幕」。`,
+          ? 'Google Translate is rate-limiting requests. Try again later, or switch to AI.'
+          : `Google Translate failed (HTTP ${response.status}). Try again, or switch to AI.`,
         response.status === 429 || response.status >= 500,
       );
     return await response.json();
   } catch (error) {
     // Our own deadline, not the caller's cancellation: a failure worth retrying, never a hang.
     if (expired && !signal.aborted)
-      throw new TranslateError('Google 翻译请求超时，请重试或切换「AI 字幕」。', true);
+      throw new TranslateError('Google Translate timed out. Try again, or switch to AI.', true);
     throw error;
   } finally {
     clearTimeout(timer);
@@ -154,7 +154,7 @@ async function translateBatch(texts: string[], tl: string, signal: AbortSignal):
     translated.length !== texts.length ||
     translated.some((item) => typeof item !== 'string' || !item.trim())
   )
-    throw new TranslateError('Google 批量翻译返回了不完整的结果。', false);
+    throw new TranslateError('Google Translate returned an incomplete batch.', false);
   return translated.map((item) => unescapeHtml(String(item)).trim());
 }
 
@@ -238,7 +238,7 @@ export async function lookupWord(
       : [];
     return glosses.length ? [{ pos: POS_LABELS[pos] ?? pos, glosses }] : [];
   });
-  if (!translation && !senses.length) throw new TranslateError('没有查到这个词。', false);
+  if (!translation && !senses.length) throw new TranslateError('No dictionary entry for this word.', false);
   return { translation, phonetic: phonetic.trim(), senses: senses.slice(0, 5) };
 }
 
@@ -251,7 +251,7 @@ async function requestOnce(text: string, tl: string, signal: AbortSignal): Promi
   const output = segments
     .map((segment) => (Array.isArray(segment) ? String(segment[0] ?? '') : ''))
     .join('');
-  if (!output.trim()) throw new TranslateError('Google 翻译返回了空结果，请重试。', false);
+  if (!output.trim()) throw new TranslateError('Google Translate returned nothing. Try again.', false);
   return output.trim();
 }
 
@@ -282,7 +282,7 @@ async function translateEach(cues: Cue[], tl: string, signal: AbortSignal): Prom
   let next = 0;
   async function worker(): Promise<void> {
     while (next < cues.length) {
-      if (signal.aborted) throw new DOMException('已取消', 'AbortError');
+      if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
       const cue = cues[next++];
       if (!cue) continue;
       try {
@@ -313,7 +313,7 @@ export async function translateCuesCloud(
   const failed: string[] = [];
   let lastError: unknown;
   for (const group of groups(cues)) {
-    if (signal.aborted) throw new DOMException('已取消', 'AbortError');
+    if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
     try {
       const batch = await translateBatch(
         group.map((cue) => cue.text),
@@ -338,6 +338,6 @@ export async function translateCuesCloud(
   if (endpointFailing)
     throw lastError instanceof Error
       ? lastError
-      : new Error('Google 翻译失败，请重试或切换「AI 字幕」。');
+      : new Error('Google Translate failed. Try again, or switch to AI.');
   return { translations, failed };
 }

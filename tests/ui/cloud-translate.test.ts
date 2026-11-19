@@ -112,7 +112,7 @@ describe('cloud translation', () => {
         }),
     );
     vi.stubGlobal('fetch', fetcher);
-    await expect(translate([cue('a', 'Hello.')])).rejects.toThrow('超时');
+    await expect(translate([cue('a', 'Hello.')])).rejects.toThrow('timed out');
     // The batch request and then the sentence's three attempts, each on its own deadline.
     expect(fetcher).toHaveBeenCalledTimes(4);
   });

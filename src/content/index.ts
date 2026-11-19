@@ -46,16 +46,16 @@ async function openLearning() {
   try {
     const reply: Reply<unknown> = await chrome.runtime.sendMessage({ type: 'learning:open' });
     if (!reply?.ok)
-      throw new Error(reply && !reply.ok ? reply.error : '扩展连接已断开，请刷新 YouTube。');
+      throw new Error(reply && !reply.ok ? reply.error : 'Lost the connection to the extension. Refresh YouTube.');
     launcher.clearError();
   } catch (error) {
     // After the extension updates, an open page still runs the old copy, which can no longer reach
     // it. Retrying cannot help; only reloading the page brings in the new one.
     if (!chrome.runtime?.id)
-      launcher.reportError('旁听已更新，请刷新 YouTube 页面后使用。', '旁听 · 请刷新页面');
+      launcher.reportError('Sidenote was updated. Refresh YouTube to use it.', 'Sidenote · refresh the page');
     else
       launcher.reportError(
-        error instanceof Error ? error.message : '无法打开学习页面，请刷新 YouTube 后重试。',
+        error instanceof Error ? error.message : 'Could not open the study page. Refresh YouTube and try again.',
       );
   } finally {
     opening = false;
@@ -68,7 +68,7 @@ function requestPage(request: PageRequest): Promise<unknown> {
     const timeout = setTimeout(
       () => {
         pending.delete(id);
-        reject(new Error('YouTube 页面没有响应，请刷新原视频页面后重试。'));
+        reject(new Error('YouTube did not respond. Refresh the video page and try again.'));
       },
       request.type === 'transcript:get' ? 32_000 : 5_000,
     );
@@ -91,7 +91,7 @@ function onPageMessage(event: MessageEvent<unknown>) {
 async function handle(request: z.infer<typeof runtimeSchema>): Promise<unknown> {
   if (request.type === 'video:get') {
     const video = videoInfoSchema.parse(await requestPage({ type: 'video:get' }));
-    if (video.id !== videoIdFromUrl(location.href)) throw new Error('视频已切换，请重新打开旁听。');
+    if (video.id !== videoIdFromUrl(location.href)) throw new Error('The video changed. Open Sidenote again.');
     return video;
   }
   if (request.type === 'transcript:get') {
@@ -99,7 +99,7 @@ async function handle(request: z.infer<typeof runtimeSchema>): Promise<unknown> 
       await requestPage({ type: 'transcript:get', trackId: request.trackId }),
     );
     if (data.videoId !== videoIdFromUrl(location.href))
-      throw new Error('视频已切换，请重新读取字幕。');
+      throw new Error('The video changed. Read the subtitles again.');
     const result: Transcript = {
       videoId: data.videoId,
       language: data.language,
@@ -124,7 +124,7 @@ function onRuntimeMessage(
     (error: unknown) =>
       respond({
         ok: false,
-        error: error instanceof Error ? error.message : '字幕读取未完成，请重试。',
+        error: error instanceof Error ? error.message : 'Reading subtitles did not finish. Try again.',
       }),
   );
   return true;
@@ -145,7 +145,7 @@ window.addEventListener('pagehide', (event) => {
   chrome.runtime.onMessage.removeListener(onRuntimeMessage);
   for (const task of pending.values()) {
     clearTimeout(task.timeout);
-    task.reject(new Error('原视频页面已关闭。'));
+    task.reject(new Error('The original video page was closed.'));
   }
   pending.clear();
   launcher.destroy();

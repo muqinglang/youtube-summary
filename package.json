@@ -1,9 +1,9 @@
 {
   "name": "sidenote-youtube",
-  "version": "0.8.2",
+  "version": "0.8.3",
   "private": true,
   "type": "module",
-  "description": "旁听：YouTube 双语字幕与 AI 学习扩展",
+  "description": "把 YouTube 视频变成英语学习材料：双语字幕、AI 引导问题、英语复述点评与学习中心。",
   "scripts": {
     "build": "tsx scripts/build.ts",
     "typecheck": "tsc --noEmit",

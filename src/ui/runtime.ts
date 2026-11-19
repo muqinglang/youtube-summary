@@ -9,11 +9,11 @@ export async function send<T>(message: RuntimeRequest): Promise<T> {
     const parent = window.parent as Window & {
       sidenoteLearning?: { request: (request: RuntimeRequest) => Promise<unknown> };
     };
-    if (!parent.sidenoteLearning) throw new Error('学习页面连接未就绪，请刷新此页面。');
+    if (!parent.sidenoteLearning) throw new Error('The study page is not connected yet. Refresh this page.');
     return (await parent.sidenoteLearning.request(message)) as T;
   }
   const reply = (await chrome.runtime.sendMessage(message)) as Reply<T> | undefined;
-  if (!reply) throw new Error('扩展连接已断开，请刷新 YouTube 页面。');
+  if (!reply) throw new Error('Lost the connection to the extension. Refresh the YouTube page.');
   if (!reply.ok) throw new Error(reply.error);
   return reply.data;
 }
@@ -32,7 +32,7 @@ export function runJob(
   signal: AbortSignal,
   onProgress: (progress: JobProgress) => void,
 ): Promise<AiResult> {
-  if (signal.aborted) return Promise.reject(new DOMException('已取消', 'AbortError'));
+  if (signal.aborted) return Promise.reject(new DOMException('Cancelled', 'AbortError'));
   return new Promise((resolve, reject) => {
     const jobId = crypto.randomUUID();
     const port = chrome.runtime.connect({ name: 'sidenote-panel' });
@@ -49,7 +49,7 @@ export function runJob(
       port.disconnect();
       if (error) reject(error);
       else if (result) resolve(result);
-      else reject(new Error('AI 未返回结果。'));
+      else reject(new Error('The AI returned nothing.'));
     }
 
     function receive(event: PortEvent) {
@@ -58,19 +58,19 @@ export function runJob(
       } else if (event.jobId === jobId && event.type === 'ai:result') {
         finish(undefined, event.result);
       } else if (event.jobId === jobId && event.type === 'ai:error') {
-        finish(new Error(event.error || 'AI 处理失败，请重试。'));
+        finish(new Error(event.error || 'The AI request failed. Try again.'));
       }
     }
 
     function disconnect() {
       // Read lastError so Chrome does not emit an unchecked runtime error.
       const detail = chrome.runtime.lastError?.message;
-      finish(new Error(detail || '处理连接中断，请重试。'));
+      finish(new Error(detail || 'The connection dropped. Try again.'));
     }
 
     function cancel() {
       port.postMessage({ type: 'ai:cancel', jobId });
-      finish(new DOMException('已取消', 'AbortError'));
+      finish(new DOMException('Cancelled', 'AbortError'));
     }
 
     port.onMessage.addListener(receive);

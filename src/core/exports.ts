@@ -71,8 +71,8 @@ export function buildSubtitleMarkdown(video: VideoInfo, entries: SubtitleEntry[]
     text.replace(/[\\`*_[\]<>]/g, '\\$&').replace(/^([#+-]|\d+[.)])(?=\s)/, '\\$1');
   const source = sourceUrl({ video });
   const lines = [`# ${inline(video.title)}`, ''];
-  if (video.author) lines.push(`作者：${inline(video.author)}`, '');
-  lines.push(`来源：${source ? `[YouTube](${source})` : '无有效视频链接'}`, '');
+  if (video.author) lines.push(`Author: ${inline(video.author)}`, '');
+  lines.push(`Source: ${source ? `[YouTube](${source})` : 'no valid video link'}`, '');
   for (const entry of entries) {
     const href = sourceUrl({ video }, entry.start);
     const time = href ? `[${formatTime(entry.start)}](${href})` : formatTime(entry.start);

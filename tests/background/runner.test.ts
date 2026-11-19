@@ -77,14 +77,14 @@ describe('hosted client', () => {
       json({ cached: false, jobId: 'job-1' }, 202),
       json({
         status: 'running',
-        progress: { completed: 1, total: 4, label: '正在分析字幕 1 / 4' },
+        progress: { completed: 1, total: 4, label: 'Analysing subtitles 1 / 4' },
       }),
       json({ status: 'done', result: OUTLINE }),
     ];
     const fetcher = vi.fn<typeof fetch>(async () => responses.shift()!);
     const progress = vi.fn();
     await expect(client(fetcher).run(request, signal(), progress)).resolves.toEqual(OUTLINE);
-    expect(progress).toHaveBeenCalledWith({ completed: 1, total: 4, label: '正在分析字幕 1 / 4' });
+    expect(progress).toHaveBeenCalledWith({ completed: 1, total: 4, label: 'Analysing subtitles 1 / 4' });
     const [url, init] = fetcher.mock.calls[0]!;
     expect(url).toBe(`${SERVER}/v1/jobs`);
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer session-token');
@@ -116,8 +116,8 @@ describe('hosted client', () => {
     await expect(client(async () => quota).run(request, signal(), () => undefined)).rejects.toThrow(
       'API Key',
     );
-    const expired = json({ error: '登录状态已失效，请重新登录。' }, 401);
-    await expect(client(async () => expired).me(signal())).rejects.toThrow('重新登录');
+    const expired = json({ error: 'Your sign-in expired. Sign in again.' }, 401);
+    await expect(client(async () => expired).me(signal())).rejects.toThrow('Sign in again');
   });
 
   it('refuses a server outside the allow-list before any request leaves', async () => {
@@ -126,7 +126,7 @@ describe('hosted client', () => {
       fetch: fetcher,
       permissionCheck: async () => true,
     });
-    await expect(rogue.me(signal())).rejects.toThrow('地址无效');
+    await expect(rogue.me(signal())).rejects.toThrow('Invalid hosted service address');
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -136,13 +136,13 @@ describe('hosted client', () => {
       fetch: fetcher,
       permissionCheck: async () => false,
     });
-    await expect(ungranted.me(signal())).rejects.toThrow('尚未授权');
+    await expect(ungranted.me(signal())).rejects.toThrow('not granted');
     expect(fetcher).not.toHaveBeenCalled();
   });
 
   it('does not send an authenticated request without a session', async () => {
     const fetcher = vi.fn<typeof fetch>();
-    await expect(client(fetcher, '').me(signal())).rejects.toThrow('请先登录');
+    await expect(client(fetcher, '').me(signal())).rejects.toThrow('Sign in to the hosted service first');
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -164,7 +164,7 @@ describe('hosted client', () => {
     expect(JSON.parse(String(init?.body))).toEqual({ value: ['note'], updatedAt: 5 });
     expect((init?.headers as Record<string, string>).Authorization).toBe('Bearer session-token');
 
-    const expired = json({ error: '登录状态已失效，请重新登录。' }, 401);
+    const expired = json({ error: 'Your sign-in expired. Sign in again.' }, 401);
     await expect(
       client(async () => expired).getItem('notes:video1', signal()),
     ).rejects.toBeInstanceOf(SessionExpiredError);

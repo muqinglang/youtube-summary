@@ -26,7 +26,7 @@ describe('translation engine choice and web fallback', () => {
     expect(url.searchParams.get('text')).toHaveLength(5_000);
     expect(url.searchParams.get('text')).toMatch(/^hello & # <script>世界/);
     expect(url.hash).toBe('');
-    expect(() => googleTranslateUrl('', 'English')).toThrow('选择一条');
-    expect(() => googleTranslateUrl('hello', 'https://evil.test')).toThrow('目标语言无效');
+    expect(() => googleTranslateUrl('', 'English')).toThrow('subtitle line');
+    expect(() => googleTranslateUrl('hello', 'https://evil.test')).toThrow('Unknown target language');
   });
 });

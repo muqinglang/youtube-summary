@@ -256,6 +256,16 @@ export async function startProvider() {
               }
             : system.includes('Answer the user question')
               ? { text: '先核对证据，再采取行动。', citations: [{ start: 20, label: '核对证据' }] }
+              : system.includes('"questions":[')
+                ? {
+                    // A regenerated guide asks something else, as a real model may.
+                    questions: calls.filter((call) => call.system.includes('"questions":[')).length > 1
+                      ? [{ question: '例子有什么用？', start: 10, answer: '让观点更具体。', questionEn: 'Why keep examples?', answerEn: 'They make the point concrete.' }]
+                      : [
+                          { question: '学习应该从什么开始？', start: 0, answer: '从一个清楚的问题开始。', questionEn: 'What should you start with?', answerEn: 'A clear question.' },
+                          { question: '做决定之前要做什么？', start: 20, answer: '先核对证据。', questionEn: 'What comes before deciding?', answerEn: 'Checking the evidence.' },
+                        ],
+                  }
               : system.includes('Feynman technique')
                 ? {
                     verdict: 'partial',

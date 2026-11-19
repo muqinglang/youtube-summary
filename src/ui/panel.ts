@@ -79,7 +79,10 @@ const state: {
   follow: boolean;
   activeCue: number;
   windowStart: number;
+  /** The caption under the video, set from the player's CC menu. */
   displayMode: DisplayMode;
+  /** The subtitle list on the right, set apart: e.g. only English under the video, both here. */
+  listMode: DisplayMode;
   loadVersion: number;
   loading: boolean;
   /** Whether the signed-in server offers cross-video retrieval at all. */
@@ -96,6 +99,7 @@ const state: {
   activeCue: -1,
   windowStart: 0,
   displayMode: 'bilingual',
+  listMode: 'bilingual',
   loadVersion: 0,
   loading: false,
   librarySearch: false,
@@ -138,8 +142,55 @@ function publishPreferences(): void {
  * Questions to hold in mind before watching. Answers stay collapsed on purpose: looking for the
  * answer while watching is what makes it stick, so revealing one is a deliberate second click.
  */
+type GuideLanguage = 'en' | 'zh' | 'both';
+const GUIDE_LANGUAGE_KEY = 'sidenote:guideLanguage';
+/** How the guide is shown. Both languages come in one result, so switching costs nothing. */
+let guideLanguage: GuideLanguage = (() => {
+  try {
+    const saved = localStorage.getItem(GUIDE_LANGUAGE_KEY);
+    return saved === 'en' || saved === 'zh' ? saved : 'both';
+  } catch {
+    return 'both';
+  }
+})();
+
+function setGuideLanguage(language: GuideLanguage): void {
+  guideLanguage = language;
+  try {
+    localStorage.setItem(GUIDE_LANGUAGE_KEY, language);
+  } catch {
+    /* Remembering is a convenience; the choice still applies to this page. */
+  }
+  // Redrawing collapses every answer; the ones the reader had open stay open.
+  const open = [...document.querySelectorAll<HTMLElement>('.guide-answer:not([hidden])')].map(
+    (answer) => Number(answer.id.replace('guide-answer-', '')),
+  );
+  renderGuide();
+  for (const index of open) toggleGuide(index);
+}
+
+/** One text in the chosen language(s): English first, the reader's language under it. */
+function guideLines(english: string | undefined, native: string): HTMLElement[] {
+  const line = (text: string, className: string, lang: string) => {
+    const element = document.createElement('span');
+    element.className = className;
+    element.lang = lang;
+    element.textContent = text;
+    return element;
+  };
+  if (!english || guideLanguage === 'zh') return [line(native, 'guide-line', '')];
+  if (guideLanguage === 'en') return [line(english, 'guide-line', 'en')];
+  return [line(english, 'guide-line', 'en'), line(native, 'guide-native', '')];
+}
+
 function renderGuide(): void {
   const questions = state.guide?.questions ?? [];
+  const english = questions.some((item) => item.questionEn);
+  $('#guide-no-english').hidden = !questions.length || english;
+  $('#guide-language').hidden = !english;
+  document.querySelectorAll<HTMLButtonElement>('[data-guide-language]').forEach((button) => {
+    button.setAttribute('aria-pressed', String(button.dataset.guideLanguage === guideLanguage));
+  });
   const list = $('#guide-list');
   list.hidden = !questions.length;
   $('#guide-empty').hidden = Boolean(questions.length);
@@ -159,25 +210,26 @@ function renderGuide(): void {
       number.textContent = String(index + 1).padStart(2, '0');
       const text = document.createElement('span');
       text.className = 'guide-text';
-      text.textContent = item.question;
+      text.append(...guideLines(item.questionEn, item.question));
       const caret = document.createElement('span');
       caret.className = 'guide-caret';
       caret.setAttribute('aria-hidden', 'true');
-      caret.textContent = '答案';
+      caret.textContent = 'Answer';
       row.append(number, text, caret);
 
       const jump = document.createElement('button');
       jump.className = 'guide-jump';
       jump.dataset.seek = String(item.start);
       jump.textContent = `${formatTime(item.start)} ↗`;
-      jump.title = '跳到视频中回答这个问题的位置';
+      jump.title = 'Jump to where the video answers this';
 
       const answer = document.createElement('div');
       answer.className = 'guide-answer';
       answer.id = `guide-answer-${index}`;
       answer.hidden = true;
-      answer.textContent =
-        item.answer || '视频里没有正面回答这个问题，可以跳到这个时间点自己看看。';
+      if (item.answer)
+        answer.append(...guideLines(item.answerEn, item.answer));
+      else answer.textContent = 'The video does not answer this directly. Jump to this point and see.';
 
       card.append(row, jump, answer);
       return card;
@@ -193,22 +245,27 @@ function toggleGuide(index: number): void {
   const open = answer.hidden;
   answer.hidden = !open;
   row.setAttribute('aria-expanded', String(open));
-  row.querySelector('.guide-caret')!.textContent = open ? '收起' : '答案';
+  row.querySelector('.guide-caret')!.textContent = open ? 'Hide' : 'Answer';
 }
 
 // ---- 复述: the Feynman loop. Explain it in English, see what was missed, explain it again. ----
 
 const MIN_RETELL_WORDS = 5;
 const VERDICT_LABELS: Record<RetellVerdict, string> = {
-  clear: '讲清楚了',
-  partial: '部分讲清',
-  unclear: '还没讲清',
+  clear: 'Clear',
+  partial: 'Partly clear',
+  unclear: 'Not clear yet',
 };
 let retellAttempts: RetellAttempt[] = [];
 /** The guided question being retold, or empty for the whole video. */
 let retellTarget = '';
 /** The attempt shown under the form; the newest for this target when none was picked. */
 let shownAttempt: string | undefined;
+/**
+ * The target that lists attempts at questions a regenerated guide no longer has. They can be read
+ * but not answered again: the question they answered is gone.
+ */
+const OLDER = '__older__';
 /** Unsent writing per target, so switching questions does not throw a draft away. */
 const retellDrafts = new Map<string, string>();
 /** While a review runs its waiting line sits where the review will appear; nothing redraws over it. */
@@ -225,20 +282,37 @@ function englishWords(text: string): number {
   return trimmed ? trimmed.split(/\s+/).length : 0;
 }
 
+function olderAttempts(): RetellAttempt[] {
+  const questions = state.guide?.questions ?? [];
+  return retellAttempts.filter(
+    (attempt) => attempt.question && !questions.some((item) => item.question === attempt.question),
+  );
+}
+
 function renderRetellTargets(): void {
   const questions = state.guide?.questions ?? [];
-  if (retellTarget && !questions.some((item) => item.question === retellTarget)) {
+  const older = olderAttempts();
+  if (
+    retellTarget &&
+    (retellTarget === OLDER
+      ? !older.length
+      : !questions.some((item) => item.question === retellTarget))
+  ) {
     retellDrafts.set(retellTarget, $<HTMLTextAreaElement>('#retell-text').value);
     retellTarget = '';
     $<HTMLTextAreaElement>('#retell-text').value = retellDrafts.get('') ?? '';
   }
   const select = $<HTMLSelectElement>('#retell-target');
   select.replaceChildren(
-    new Option('整个视频', ''),
+    new Option('Whole video', ''),
     ...questions.map(
       (item, index) =>
-        new Option(`${String(index + 1).padStart(2, '0')}  ${item.question}`, item.question),
+        new Option(
+          `${String(index + 1).padStart(2, '0')}  ${item.questionEn || item.question}`,
+          item.question,
+        ),
     ),
+    ...(older.length ? [new Option(`Earlier questions (${older.length})`, OLDER)] : []),
   );
   select.value = retellTarget;
   $('#retell-guide-hint').hidden = questions.length > 0;
@@ -250,11 +324,11 @@ function updateRetellActions(): void {
   $('#retell-words').textContent = !words
     ? ''
     : words < MIN_RETELL_WORDS
-      ? `${words} 词 · 至少写 ${MIN_RETELL_WORDS} 个词`
-      : `${words} 词`;
+      ? `${words} words · at least ${MIN_RETELL_WORDS}`
+      : `${words} words`;
   const submit = $<HTMLButtonElement>('#retell-submit');
   submit.disabled = retellBusy || Boolean(state.job) || words < MIN_RETELL_WORDS;
-  submit.textContent = retellBusy ? '点评中…' : '让 AI 点评';
+  submit.textContent = retellBusy ? 'Reviewing…' : 'Get feedback';
 }
 
 function renderReview(attempt: RetellAttempt | undefined): void {
@@ -262,27 +336,32 @@ function renderReview(attempt: RetellAttempt | undefined): void {
   box.hidden = !attempt;
   if (!attempt) return box.replaceChildren();
   const { review } = attempt;
-  const reference = attempt.question
-    ? state.guide?.questions.find((item) => item.question === attempt.question)?.answer
+  const asked = attempt.question
+    ? state.guide?.questions.find((item) => item.question === attempt.question)
     : undefined;
+  const reference = asked ? asked.answerEn || asked.answer : undefined;
   const section = (title: string, body: string) => (body ? `<div><h4>${title}</h4>${body}</div>` : '');
   box.innerHTML = [
-    `<div class="retell-verdict"><span class="verdict-badge is-${review.verdict}">${VERDICT_LABELS[review.verdict]}</span><time>${esc(new Date(attempt.createdAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' }))}</time></div>`,
-    section('你的复述', `<p class="retell-mine" lang="en">${esc(attempt.text)}</p>`),
-    section('点评', `<p>${esc(review.feedback)}</p>`),
     section(
-      '漏掉或说错的',
+      'Question',
+      retellTarget === OLDER && attempt.question ? `<p>${esc(attempt.question)}</p>` : '',
+    ),
+    `<div class="retell-verdict"><span class="verdict-badge is-${review.verdict}">${VERDICT_LABELS[review.verdict]}</span><time>${esc(new Date(attempt.createdAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' }))}</time></div>`,
+    section('Your retelling', `<p class="retell-mine" lang="en">${esc(attempt.text)}</p>`),
+    section('Feedback', `<p>${esc(review.feedback)}</p>`),
+    section(
+      'Missed or wrong',
       review.missed.length
         ? `<ul class="retell-missed">${review.missed
             .map(
               (item) =>
-                `<li><button class="guide-jump" data-seek="${item.start}" title="回看这一段">${formatTime(item.start)} ↗</button><span>${esc(item.point)}</span></li>`,
+                `<li><button class="guide-jump" data-seek="${item.start}" title="Watch this part again">${formatTime(item.start)} ↗</button><span>${esc(item.point)}</span></li>`,
             )
             .join('')}</ul>`
         : '',
     ),
     section(
-      '英语表达',
+      'English',
       review.corrections.length
         ? `<ul class="retell-fix">${review.corrections
             .map(
@@ -292,27 +371,36 @@ function renderReview(attempt: RetellAttempt | undefined): void {
             .join('')}</ul>`
         : '',
     ),
-    section('更清楚的说法', review.better ? `<p class="retell-better" lang="en">${esc(review.better)}</p>` : ''),
-    section('视频里的答案', reference ? `<p class="retell-reference">${esc(reference)}</p>` : ''),
+    section('Clearer version', review.better ? `<p class="retell-better" lang="en">${esc(review.better)}</p>` : ''),
+    section("The video's answer", reference ? `<p class="retell-reference">${esc(reference)}</p>` : ''),
   ].join('');
 }
 
 function renderRetell(): void {
   const question = retellQuestion();
+  const older = retellTarget === OLDER;
   const box = $('#retell-question');
-  box.hidden = !question;
-  if (question) {
+  box.hidden = !question && !older;
+  $('#retell-text').hidden = older;
+  $<HTMLElement>('.retell-actions').hidden = older;
+  if (older) {
+    const note = document.createElement('span');
+    note.textContent = 'The current guide no longer asks these questions. You can read these attempts, not resubmit them.';
+    box.replaceChildren(note);
+  } else if (question) {
     const text = document.createElement('span');
-    text.textContent = question.question;
+    text.textContent = question.questionEn || question.question;
     const jump = document.createElement('button');
     jump.className = 'guide-jump';
     jump.dataset.seek = String(question.start);
     jump.textContent = `${formatTime(question.start)} ↗`;
-    jump.title = '回看视频讲这个问题的地方';
+    jump.title = 'Watch where the video covers this';
     box.replaceChildren(text, jump);
   }
   updateRetellActions();
-  const mine = retellAttempts.filter((attempt) => attempt.question === retellTarget);
+  const mine = older
+    ? olderAttempts()
+    : retellAttempts.filter((attempt) => attempt.question === retellTarget);
   const shown = mine.find((attempt) => attempt.id === shownAttempt) ?? mine[0];
   $('#retell-history-wrap').hidden = !mine.length;
   $('#retell-history').replaceChildren(
@@ -343,7 +431,7 @@ async function loadRetell(videoId: string): Promise<void> {
   const show = (attempts: RetellAttempt[]) => {
     if (state.video?.id !== videoId) return;
     retellAttempts = attempts;
-    renderRetell();
+    renderRetellTargets();
   };
   show(await readAttempts(videoId));
   show(await syncAttempts(videoId, cloud));
@@ -376,14 +464,16 @@ async function submitRetell(): Promise<void> {
     task: 'retell',
     ...aiContext(),
     question: question?.question ?? '',
-    ...(question?.answer ? { reference: question.answer } : {}),
+    ...(question?.answerEn || question?.answer
+      ? { reference: question.answerEn || question.answer }
+      : {}),
     text,
   };
   retellBusy = true;
   const box = $('#retell-review');
   box.hidden = false;
   box.innerHTML =
-    '<div class="pending is-pending" aria-busy="true"><span class="pending-label">正在准备内容…</span><span class="pending-time" aria-hidden="true"></span><button type="button" class="text-button stop-answer">停止</button></div>';
+    '<div class="pending is-pending" aria-busy="true"><span class="pending-label">Getting ready…</span><span class="pending-time" aria-hidden="true"></span><button type="button" class="text-button stop-answer">Stop</button></div>';
   box.querySelector('.stop-answer')?.addEventListener('click', () => state.job?.abort());
   updateRetellActions();
   try {
@@ -408,11 +498,11 @@ async function submitRetell(): Promise<void> {
 }
 
 const TERM_LABELS: Record<TermKind, string> = {
-  concept: '概念',
-  person: '人物',
-  tool: '工具',
-  work: '作品',
-  term: '术语',
+  concept: 'Concept',
+  person: 'Person',
+  tool: 'Tool',
+  work: 'Work',
+  term: 'Term',
 };
 
 /** A reference list that doubles as navigation: every entry knows where it first appears. */
@@ -422,7 +512,7 @@ function renderGlossary(): void {
   list.hidden = !terms.length;
   $('#glossary-empty').hidden = Boolean(terms.length);
   $('#glossary-refresh').hidden = !terms.length;
-  $('#glossary-count').textContent = terms.length ? `${terms.length} 条` : '';
+  $('#glossary-count').textContent = terms.length ? `${terms.length}` : '';
   // The footer entry carries the count, because the view it opens is no longer visible in the bar.
   $('#glossary-badge').textContent = terms.length ? String(terms.length) : '';
   list.replaceChildren(
@@ -444,11 +534,11 @@ function renderGlossary(): void {
       jump.className = 'term-jump';
       jump.dataset.seek = String(entry.start);
       jump.textContent = `${formatTime(entry.start)} ↗`;
-      jump.title = '跳到它首次出现的位置';
+      jump.title = 'Jump to where it first comes up';
 
       const meaning = document.createElement('p');
       meaning.className = 'term-meaning';
-      meaning.textContent = entry.meaning || '字幕中没有给出解释。';
+      meaning.textContent = entry.meaning || 'The subtitles do not explain it.';
 
       card.append(head, jump, meaning);
       return card;
@@ -461,7 +551,7 @@ function renderClips(): void {
   const clips = state.clips;
   list.hidden = !clips.length;
   $('#notes-empty').hidden = Boolean(clips.length);
-  $('#notes-count').textContent = clips.length ? `${clips.length} 条` : '';
+  $('#notes-count').textContent = clips.length ? `${clips.length}` : '';
   $('#notes-badge').textContent = clips.length ? String(clips.length) : '';
   $<HTMLButtonElement>('#notes-clear').hidden = !clips.length;
   list.replaceChildren(
@@ -478,7 +568,7 @@ function renderClips(): void {
       const remove = document.createElement('button');
       remove.className = 'text-button clip-remove';
       remove.dataset.unclip = noteRef(state.video?.id ?? '', clip.id);
-      remove.textContent = '删除';
+      remove.textContent = 'Delete';
       head.append(jump, remove);
 
       const body = document.createElement('button');
@@ -501,7 +591,7 @@ function renderClips(): void {
       const comment = document.createElement('button');
       comment.className = clip.comment ? 'clip-comment-open' : 'clip-comment-open is-empty';
       comment.dataset.note = noteRef(state.video?.id ?? '', clip.id);
-      comment.textContent = clip.comment || '写下你的想法…';
+      comment.textContent = clip.comment || 'Write your thoughts…';
       card.append(comment);
       return card;
     }),
@@ -590,13 +680,13 @@ async function addClip(
   if (kept) {
     // Explaining a line that is already a note is worth something: it fills in what was empty.
     if (!comment || kept.comment) {
-      toast('这一条已经在笔记里了');
+      toast('Already in your notes');
       return;
     }
     kept.comment = comment;
     renderClips();
     await persistClips();
-    toast('已把 AI 解释补进这条笔记');
+    toast('Added the AI explanation to this note');
     return;
   }
   state.clips = [
@@ -614,13 +704,13 @@ async function addClip(
   ].sort((a, b) => a.start - b.start);
   renderClips();
   await persistClips();
-  toast('已存为笔记');
+  toast('Saved to notes');
 }
 
 async function clipActiveCue(): Promise<void> {
   const cue = state.transcript?.cues[state.activeCue];
   if (!cue) {
-    notice('还没有正在播放的字幕可以存。');
+    notice('No subtitle is playing yet to save.');
     return;
   }
   await addClip(cue.start, cue.text, state.translations[cue.id] ?? '');
@@ -640,7 +730,7 @@ async function generateGlossary(): Promise<void> {
   state.glossary = result.glossary;
   renderGlossary();
   showTab('glossary');
-  toast(`已整理 ${result.glossary.terms.length} 条术语`);
+  toast(`Found ${result.glossary.terms.length} terms`);
 }
 
 async function generateGuide({ quiet = false } = {}): Promise<void> {
@@ -652,7 +742,7 @@ async function generateGuide({ quiet = false } = {}): Promise<void> {
   // An automatic run must not yank the viewer out of whatever they were reading.
   if (quiet) return;
   showTab('guide');
-  toast(`已生成 ${result.guide.questions.length} 个引导问题`);
+  toast(`Made ${result.guide.questions.length} guide questions`);
 }
 
 /**
@@ -794,7 +884,7 @@ function resetVideo(): void {
   $('#google-web-fallback').hidden = true;
   $<HTMLInputElement>('#search').value = '';
   $('#messages').innerHTML =
-    `<div class="empty chat-welcome"><div class="empty-mark cat-mark">${MASCOT_AVATAR}</div><h2>关于这段视频，你想了解什么？</h2><p>AI 会参考当前字幕，并附上回看时间点。</p></div>`;
+    `<div class="empty chat-welcome"><div class="empty-mark cat-mark">${MASCOT_AVATAR}</div><h2>What would you like to know about this video?</h2><p>AI answers from the subtitles, with times to jump back to.</p></div>`;
   resetResults();
   lastOverlay = '';
   void command({
@@ -823,13 +913,13 @@ function updateVideo(video: VideoInfo): void {
   }
   $('#video-title').textContent = video.title;
   $('#video-author').textContent = video.author || 'YouTube';
-  $('#video-duration').textContent = video.duration > 0 ? formatTime(video.duration) : '时长待确认';
+  $('#video-duration').textContent = video.duration > 0 ? formatTime(video.duration) : 'Length unknown';
   if (changed || tracksChanged) {
     const select = $<HTMLSelectElement>('#track-select');
     const previous = select.value;
-    select.replaceChildren(new Option('自动选择字幕', ''));
+    select.replaceChildren(new Option('Choose automatically', ''));
     for (const track of video.tracks) {
-      select.add(new Option(track.name + (track.automatic ? ' · 自动' : ''), track.id));
+      select.add(new Option(track.name + (track.automatic ? ' · auto' : ''), track.id));
     }
     if (video.tracks.some((track) => track.id === previous)) select.value = previous;
   }
@@ -848,11 +938,11 @@ async function loadTranscript(): Promise<void> {
   state.job?.abort();
   state.loading = true;
   updateActions();
-  $('#source-state').textContent = '正在读取字幕';
+  $('#source-state').textContent = 'Reading subtitles';
   notice('');
   if (!state.transcript)
     $('#transcript-list').innerHTML =
-      '<div class="empty"><div class="empty-mark">CC</div><h2>正在读取字幕</h2><p>从当前视频读取完整字幕轨…</p></div>';
+      '<div class="empty"><div class="empty-mark">CC</div><h2>Reading subtitles</h2><p>Reading the full subtitle track from this video…</p></div>';
   try {
     const transcript = await send<Transcript>({
       type: 'transcript:get',
@@ -863,11 +953,11 @@ async function loadTranscript(): Promise<void> {
     installTranscript(transcript);
   } catch (error) {
     if (version !== state.loadVersion) return;
-    $('#source-state').textContent = state.transcript ? '保留已载入字幕' : '未获取字幕';
+    $('#source-state').textContent = state.transcript ? 'Kept the loaded subtitles' : 'No subtitles';
     notice(errorMessage(error), true);
     if (!state.transcript) {
       $('#transcript-list').innerHTML =
-        `<div class="empty"><div class="empty-mark">CC</div><h2>暂时无法读取字幕</h2><p>${esc(errorMessage(error))}</p><p>可以稍后重新读取，或导入 SRT / VTT 字幕继续学习。</p><button class="button" data-retry-transcript>重新读取字幕</button><button class="button" data-import>导入字幕文件</button></div>`;
+        `<div class="empty"><div class="empty-mark">CC</div><h2>Could not read the subtitles</h2><p>${esc(errorMessage(error))}</p><p>Try again later, or import an SRT / VTT file to keep going.</p><button class="button" data-retry-transcript>Read again</button><button class="button" data-import>Import subtitles</button></div>`;
     }
   } finally {
     if (version === state.loadVersion) state.loading = false;
@@ -878,7 +968,7 @@ async function loadTranscript(): Promise<void> {
 }
 
 function installTranscript(transcript: Transcript): void {
-  if (!transcript.cues.length) throw new Error('字幕文件没有可用的句子。');
+  if (!transcript.cues.length) throw new Error('The subtitle file has no usable lines.');
   state.transcript = transcript;
   state.translations = {};
   $('#google-web-fallback').hidden = true;
@@ -889,7 +979,7 @@ function installTranscript(transcript: Transcript): void {
   resetResults();
   setFollow(true);
   $('#cue-count').textContent = String(transcript.cues.length);
-  $('#source-state').textContent = transcript.source === 'import' ? '已导入字幕' : '已读取字幕';
+  $('#source-state').textContent = transcript.source === 'import' ? 'Subtitles imported' : 'Subtitles loaded';
   const first = transcript.cues[0];
   const last = transcript.cues.at(-1);
   $('#caption-range').textContent =
@@ -912,7 +1002,7 @@ function setFollow(follow: boolean): void {
   state.follow = follow;
   $('#follow-btn').classList.toggle('is-active', follow);
   $('#follow-btn').setAttribute('aria-pressed', String(follow));
-  $('#follow-btn').textContent = follow ? '跟随播放' : '恢复跟随';
+  $('#follow-btn').textContent = follow ? 'Follow' : 'Resume follow';
 }
 
 /**
@@ -946,7 +1036,7 @@ function markTerms(escaped: string, terms: GlossaryTerm[], lookup = ''): string 
       at: found,
       end: found + needle.length,
       className: 'word-hit',
-      title: `正在解释「${lookup}」`,
+      title: `Explaining “${lookup}”`,
     });
   for (const term of terms) {
     const text = esc(term.term).toLocaleLowerCase();
@@ -960,7 +1050,7 @@ function markTerms(escaped: string, terms: GlossaryTerm[], lookup = ''): string 
       at,
       end,
       className: 'term-mark',
-      title: `${TERM_LABELS[term.kind]} · ${term.meaning || '字幕中没有给出解释。'}`,
+      title: `${TERM_LABELS[term.kind]} · ${term.meaning || 'The subtitles do not explain it.'}`,
     });
   }
   ranges.sort((a, b) => a.at - b.at);
@@ -1001,7 +1091,7 @@ function selectionInside(element: Element): boolean {
 }
 
 async function copyText(text: string, label: string): Promise<void> {
-  if (!text.trim()) throw new Error('没有可复制的内容。');
+  if (!text.trim()) throw new Error('Nothing to copy.');
   await navigator.clipboard.writeText(text);
   toast(label);
 }
@@ -1009,9 +1099,9 @@ async function copyText(text: string, label: string): Promise<void> {
 /** Both languages, because the pair is what makes the line worth keeping. */
 async function copyCue(index: number): Promise<void> {
   const cue = state.transcript?.cues[index];
-  if (!cue) throw new Error('这一句已经不在当前字幕里了。');
+  if (!cue) throw new Error('That line is no longer in these subtitles.');
   const translation = state.translations[cue.id];
-  await copyText([cue.text, translation].filter(Boolean).join('\n'), '已复制整句');
+  await copyText([cue.text, translation].filter(Boolean).join('\n'), 'Copied the line');
 }
 
 function offerExplain(): void {
@@ -1028,18 +1118,18 @@ function offerExplain(): void {
   const trigger = document.createElement('button');
   trigger.className = 'explain-trigger';
   trigger.dataset.explain = 'true';
-  trigger.textContent = `解释「${text.length > 14 ? text.slice(0, 14) + '…' : text}」`;
+  trigger.textContent = `Explain “${text.length > 14 ? text.slice(0, 14) + '…' : text}”`;
   const copy = document.createElement('button');
   copy.className = 'explain-trigger';
-  copy.textContent = '复制';
+  copy.textContent = 'Copy';
   copy.addEventListener('click', () => {
-    void copyText(text, '已复制').catch((error: unknown) => notice(errorMessage(error), true));
+    void copyText(text, 'Copied').catch((error: unknown) => notice(errorMessage(error), true));
     hideExplain();
   });
   const clip = document.createElement('button');
   clip.className = 'explain-trigger';
   clip.dataset.clipSelection = 'true';
-  clip.textContent = '存为笔记';
+  clip.textContent = 'Save note';
   $('#explain-bubble').replaceChildren(trigger, copy, clip);
   placeExplain(selection.getRangeAt(0).getBoundingClientRect());
 }
@@ -1118,15 +1208,15 @@ let explainSubject:
 /** One mark per kind of answer, so the drawer says what it is before its content loads. */
 const DRAWER_HEADS = {
   word: {
-    title: 'AI 词典',
+    title: 'AI dictionary',
     icon: '<path d="M3 3.6h5.2A2.8 2.8 0 0 1 11 6.4v8.2a2.2 2.2 0 0 0-2.2-2.2H3zM19 3.6h-5.2A2.8 2.8 0 0 0 11 6.4v8.2a2.2 2.2 0 0 1 2.2-2.2H19z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   },
   sentence: {
-    title: 'AI 解释这一句',
+    title: 'AI explains this line',
     icon: '<path d="M8 2.4q1.5 4.1 5.6 5.6-4.1 1.5-5.6 5.6-1.5-4.1-5.6-5.6Q6.5 6.5 8 2.4z" fill="currentColor"/><path d="M15 11.4q.8 2.2 3 3-2.2.8-3 3-.8-2.2-3-3 2.2-.8 3-3z" fill="currentColor" opacity="0.7"/>',
   },
   note: {
-    title: '笔记',
+    title: 'Notes',
     icon: '<path d="M14.2 2.8 17.2 5.8 7.4 15.6l-4 1 1-4z" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round"/>',
   },
 } as const;
@@ -1203,7 +1293,7 @@ function renderSense(sense: WordSense): HTMLElement {
     const line = document.createElement('p');
     line.className = className;
     line.textContent = value;
-    if (className === 'sense-example') line.append(speakButton(value, '朗读这句例句'));
+    if (className === 'sense-example') line.append(speakButton(value, 'Read this example aloud'));
     card.append(line);
   }
   return card;
@@ -1213,7 +1303,7 @@ function occurrenceRow(spots: number[]): HTMLElement {
   const row = document.createElement('div');
   row.className = 'explain-spots';
   const label = document.createElement('span');
-  label.textContent = `全片提到 ${spots.length}${spots.length >= 8 ? '+' : ''} 次`;
+  label.textContent = `Comes up ${spots.length}${spots.length >= 8 ? '+' : ''} times`;
   row.append(label);
   for (const start of spots) {
     const jump = document.createElement('button');
@@ -1237,7 +1327,7 @@ function renderExplanation(
     const name = document.createElement('h2');
     name.className = 'word-name';
     name.textContent = explanation.term;
-    head.append(name, speakButton(explanation.term, `朗读「${explanation.term}」`));
+    head.append(name, speakButton(explanation.term, `Read “${explanation.term}” aloud`));
     if (explanation.phonetic) {
       const phonetic = document.createElement('span');
       phonetic.className = 'word-phonetic';
@@ -1252,14 +1342,14 @@ function renderExplanation(
   }
   if (cue) parts.push(sourceQuote(cue));
   parts.push(
-    explainSection(mode === 'sentence' ? '这句话在说什么' : '在这句里', explanation.meaning),
+    explainSection(mode === 'sentence' ? 'What this line says' : 'In this line', explanation.meaning),
   );
   const points = explanation.points ?? [];
   if (points.length) {
     const block = document.createElement('section');
     block.className = 'explain-section';
     const heading = document.createElement('h3');
-    heading.textContent = '要点';
+    heading.textContent = 'Key points';
     const list = document.createElement('dl');
     list.className = 'explain-points';
     for (const point of points) {
@@ -1277,7 +1367,7 @@ function renderExplanation(
     const block = document.createElement('section');
     block.className = 'explain-section';
     const heading = document.createElement('h3');
-    heading.textContent = '词典释义';
+    heading.textContent = 'Dictionary';
     block.append(heading, ...senses.map(renderSense));
     parts.push(block);
   }
@@ -1322,7 +1412,7 @@ function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | 
   const name = document.createElement('h2');
   name.className = 'word-name';
   name.textContent = explanation?.term || term;
-  head.append(name, speakButton(term, `朗读「${term}」`));
+  head.append(name, speakButton(term, `Read “${term}” aloud`));
   if (entry?.phonetic) {
     const phonetic = document.createElement('span');
     phonetic.className = 'word-phonetic';
@@ -1339,7 +1429,7 @@ function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | 
   if (cue) parts.push(sourceQuote(cue));
   parts.push(
     explainBlock(
-      '在这句里',
+      'In this line',
       explanation
         ? (() => {
             const meaning = document.createElement('p');
@@ -1347,14 +1437,14 @@ function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | 
             meaning.textContent = explanation.meaning;
             return meaning;
           })()
-        : waitingLine('AI 正在看这句话怎么用它'),
+        : waitingLine('AI is reading how this line uses it'),
     ),
   );
   const senses = entry?.senses ?? [];
   if (senses.length)
     parts.push(
       explainBlock(
-        '词典释义',
+        'Dictionary',
         ...senses.map((sense) => {
           const card = document.createElement('div');
           card.className = 'sense-card';
@@ -1375,7 +1465,7 @@ function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | 
         }),
       ),
     );
-  else if (!entry) parts.push(explainBlock('词典释义', skeletonLine('70%'), skeletonLine('52%')));
+  else if (!entry) parts.push(explainBlock('Dictionary', skeletonLine('70%'), skeletonLine('52%')));
   const spots = occurrences(term);
   if (spots.length > 1) parts.push(occurrenceRow(spots));
   $('#explain-panel-body').replaceChildren(...parts);
@@ -1392,7 +1482,7 @@ function explainSkeleton(
   const parts: HTMLElement[] = [];
   const status = document.createElement('p');
   status.className = 'explain-waiting';
-  status.textContent = mode === 'sentence' ? '正在解释这一句' : '正在查词典';
+  status.textContent = mode === 'sentence' ? 'Explaining this line' : 'Looking it up';
   if (mode !== 'sentence') {
     const head = document.createElement('div');
     head.className = 'word-head';
@@ -1477,8 +1567,8 @@ async function explainInPanel(term: string, cueIndex: number, mode: ExplainMode)
   });
   if (explainSubject !== subject) return;
   const failure = state.job
-    ? '正在处理另一个任务，完成后再试一次。'
-    : '这次没有取到解释，请再试一次。';
+    ? 'Another task is running. Try again when it finishes.'
+    : 'No explanation this time. Try again.';
   if (result?.task !== 'explain') {
     if (!waiting) {
       // The dictionary half may already be on screen; only the model's line is missing.
@@ -1528,17 +1618,17 @@ async function openNote(ref: string): Promise<void> {
     quote.append(line);
   }
   const label = document.createElement('h3');
-  label.textContent = '我的想法与 AI 解释';
+  label.textContent = 'My thoughts and the AI explanation';
   const comment = document.createElement('textarea');
   comment.className = 'note-comment';
   comment.maxLength = 2000;
-  comment.placeholder = '写下你的想法…';
+  comment.placeholder = 'Write your thoughts…';
   comment.value = clip.comment;
   comment.dataset.comment = ref;
   const remove = document.createElement('button');
   remove.className = 'text-button clip-remove';
   remove.dataset.unclip = ref;
-  remove.textContent = '删除这条笔记';
+  remove.textContent = 'Delete note';
   const parts: HTMLElement[] = [quote, label, comment, remove];
   if (!here) {
     const url = watchUrl(videoId, clip.start);
@@ -1548,7 +1638,7 @@ async function openNote(ref: string): Promise<void> {
       open.href = url;
       open.target = '_blank';
       open.rel = 'noreferrer noopener';
-      open.textContent = `在 YouTube 打开 ${formatTime(clip.start)} ↗`;
+      open.textContent = `Open on YouTube ${formatTime(clip.start)} ↗`;
       parts.splice(1, 0, open);
     }
   }
@@ -1583,14 +1673,19 @@ async function clipExplained(): Promise<void> {
   );
 }
 
-/** One place to change how the two lines are shown, whichever control asked for it. */
+/** The caption under the video. */
 function applyDisplayMode(mode: DisplayMode): void {
   state.displayMode = mode;
+  updatePlayback();
+  publishPreferences();
+}
+
+/** The subtitle list on the right, independent of the caption under the video. */
+function applyListMode(mode: DisplayMode): void {
+  state.listMode = mode;
   $<HTMLSelectElement>('#display-mode').value = mode;
   renderTranscript();
-  updatePlayback();
   followCurrent();
-  publishPreferences();
 }
 
 function renderTranscript(): void {
@@ -1607,7 +1702,7 @@ function renderTranscript(): void {
   const marks = glossaryMarks(cues);
   const parts: string[] = [];
   if (state.windowStart > 0)
-    parts.push('<button class="button wide" data-page="previous">查看更早的字幕 ↑</button>');
+    parts.push('<button class="button wide" data-page="previous">Earlier subtitles ↑</button>');
   for (const index of visible) {
     const cue = cues[index];
     if (!cue) continue;
@@ -1617,24 +1712,24 @@ function renderTranscript(): void {
     const source =
       marked || lookup ? markTerms(esc(cue.text), marked ?? [], lookup) : esc(cue.text);
     const original =
-      state.displayMode !== 'translated' ? `<span class="original">${source}</span>` : '';
+      state.listMode !== 'translated' ? `<span class="original">${source}</span>` : '';
     const translated =
-      state.displayMode !== 'original' && state.translations[cue.id]
+      state.listMode !== 'original' && state.translations[cue.id]
         ? `<span class="translation">${esc(state.translations[cue.id] || '')}</span>`
         : '';
     const pending =
       !original && !translated
-        ? '<span class="translation">还没有译文，可在字幕设置里点「翻译全部」。</span>'
+        ? '<span class="translation">No translation yet. Use Translate all in the subtitle settings.</span>'
         : '';
     parts.push(
-      `<div class="cue-row"><button class="cue${index === state.activeCue ? ' active' : ''}" data-cue="${index}" data-seek="${cue.start}"${index === state.activeCue ? ' aria-current="true"' : ''}><time>${formatTime(cue.start)}</time>${original}${translated}${pending}</button><button class="cue-copy cue-explain" data-explain-cue="${index}" title="让 AI 解释这一句" aria-label="让 AI 解释这一句">✦</button><button class="cue-copy" data-copy-cue="${index}" title="复制整句" aria-label="复制这一句">⧉</button></div>`,
+      `<div class="cue-row"><button class="cue${index === state.activeCue ? ' active' : ''}" data-cue="${index}" data-seek="${cue.start}"${index === state.activeCue ? ' aria-current="true"' : ''}><time>${formatTime(cue.start)}</time>${original}${translated}${pending}</button><button class="cue-copy cue-explain" data-explain-cue="${index}" title="Ask AI to explain this line" aria-label="Ask AI to explain this line">✦</button><button class="cue-copy" data-copy-cue="${index}" title="Copy the line" aria-label="Copy this line">⧉</button></div>`,
     );
   }
   if (state.windowStart + WINDOW_SIZE < indices.length)
-    parts.push('<button class="button wide" data-page="next">查看后续字幕 ↓</button>');
+    parts.push('<button class="button wide" data-page="next">Later subtitles ↓</button>');
   $('#transcript-list').innerHTML =
     parts.join('') ||
-    '<div class="empty"><h2>没有匹配的字幕</h2><p>换一个词试试，或清空搜索返回完整字幕。</p><button class="button" data-search-clear>清空搜索</button></div>';
+    '<div class="empty"><h2>No matching subtitles</h2><p>Try another word, or clear the search to see them all.</p><button class="button" data-search-clear>Clear search</button></div>';
 }
 
 function followCurrent(): void {
@@ -1708,18 +1803,18 @@ function updateActions(): void {
     .forEach((chip) => (chip.disabled = state.searching || Boolean(state.job)));
   const translateButton = $<HTMLButtonElement>('#translate-btn');
   const engine = resolveTranslationEngine(state.settings || { hasApiKey: false, model: '' });
-  translateButton.textContent = translator ? '翻译中…' : '翻译全部';
+  translateButton.textContent = translator ? 'Translating…' : 'Translate all';
   translateButton.title =
     engine === 'google'
-      ? '使用 Chrome 内置的 Google 翻译，无需 API Key；立即翻译整段字幕。'
-      : '将整段字幕发送给已配置的 AI 服务翻译；平时会随播放自动逐句翻译。';
-  const autoNote = autoTranslateOn() ? '随播放自动翻译' : '已关闭自动翻译，可点「翻译全部」';
+      ? 'Uses Google Translate, no API key needed; translates every line now.'
+      : 'Sends every line to your AI to translate; normally lines are translated as the video plays.';
+  const autoNote = autoTranslateOn() ? 'translating as it plays' : 'auto-translate is off; use Translate all';
   $('#translation-hint').textContent =
     engine === 'google'
-      ? `默认字幕 · Google 云端翻译，免 Key、免下载、即时；${autoNote}。`
+      ? `Default · Google Translate, no key, nothing to download, instant; ${autoNote}.`
       : state.settings?.hasApiKey && state.settings.model
-        ? `AI 字幕 · 使用你配置的模型和 API 额度，优先翻译播放位置附近；${autoNote}。`
-        : 'AI 字幕需要先选择服务商和模型，再填写 Key。';
+        ? `AI · your model and API credit, nearest lines first; ${autoNote}.`
+        : 'AI subtitles need a provider, a model and a key first.';
   const engineBusy = Boolean(state.job) || savingTranslationEngine;
   const googleTab = $<HTMLButtonElement>('#engine-google');
   const aiTab = $<HTMLButtonElement>('#engine-ai');
@@ -1758,8 +1853,8 @@ function formatElapsed(ms: number): string {
 /** Deliberately coarse: an estimate from a handful of segments is not worth a precise-looking number. */
 function formatRemaining(ms: number): string {
   const seconds = Math.round(ms / 1000);
-  if (seconds < 60) return `${Math.max(10, Math.ceil(seconds / 10) * 10)} 秒`;
-  return `${Math.max(1, Math.round(seconds / 60))} 分钟`;
+  if (seconds < 60) return `${Math.max(10, Math.ceil(seconds / 10) * 10)} s`;
+  return `${Math.max(1, Math.round(seconds / 60))} min`;
 }
 /** Past this, the number stops being information and starts being a threat. */
 const LONG_WAIT_MS = 55 * 60_000;
@@ -1769,19 +1864,19 @@ const LONG_WAIT_MS = 55 * 60_000;
  * up, and what it does when a part of it fails, is the code's business, not theirs.
  */
 function waitingHint(elapsed: number): string {
-  if (jobTotal > 1 && jobDone >= jobTotal) return '正在汇总，马上就好';
+  if (jobTotal > 1 && jobDone >= jobTotal) return 'Putting it together, almost done';
   // Sitting on "estimating" for a minute is worse than a rough number, so one finished piece is
   // enough to quote from — rounded hard enough that being a little off does not show.
-  if (jobTotal <= 1 || jobDone < 1) return '正在读这段视频…';
+  if (jobTotal <= 1 || jobDone < 1) return 'Reading the video…';
   const remaining = (elapsed / jobDone) * (jobTotal - jobDone);
   // "116 分钟" reads as a wrong number rather than as a long wait, and it is not that precise.
-  if (remaining >= LONG_WAIT_MS) return '这段视频很长，要 1 小时以上；换更快的模型会明显缩短';
-  return `大约还要 ${formatRemaining(remaining)}`;
+  if (remaining >= LONG_WAIT_MS) return 'This is a long video: over an hour. A faster model would cut that a lot';
+  return `About ${formatRemaining(remaining)} left`;
 }
 
 function tickJob(): void {
   const elapsed = Date.now() - jobStartedAt;
-  $('#job-elapsed').textContent = `已用 ${formatElapsed(elapsed)}`;
+  $('#job-elapsed').textContent = `${formatElapsed(elapsed)} elapsed`;
   const pendingTime = document.querySelector('.is-pending .pending-time');
   if (pendingTime) pendingTime.textContent = formatElapsed(elapsed);
   $('#job-hint').textContent = waitingHint(elapsed);
@@ -1836,6 +1931,9 @@ function resultKey(request: AiRequest, settings: PublicSettings, legacy = false)
       : request;
   return cacheKey({
     request: identity,
+    // Guides gained an English copy of each question; ones kept before that are not reused.
+    // Version 2: some version-1 guides came back with Chinese in their English fields.
+    ...(request.task === 'guide' ? { bilingual: 2 } : {}),
     // Results kept before this were filed under the model too, and are still found under it once.
     ...(legacy
       ? {
@@ -1895,8 +1993,8 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
     openSettings();
     notice(
       settings.mode === 'hosted'
-        ? '请先登录托管服务，再使用 AI 功能。'
-        : '请先配置 API 服务、模型和密钥，再使用 AI 功能。',
+        ? 'Sign in to the hosted service to use AI.'
+        : 'Set up a provider, model and key to use AI.',
     );
     return;
   }
@@ -1904,7 +2002,7 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
   state.job = controller;
   state.jobTask = request.task;
   updateActions();
-  updateProgress({ jobId: '', completed: 0, total: 1, label: '正在准备内容…' });
+  updateProgress({ jobId: '', completed: 0, total: 1, label: 'Getting ready…' });
   startJobTicker();
   notice('');
   $('#google-web-fallback').hidden = true;
@@ -1912,7 +2010,7 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
     const key = await resultKey(request, settings);
     const cached = force ? undefined : await findSaved(request, settings);
     if (cached && !controller.signal.aborted && version === state.loadVersion) {
-      toast('已使用保存的结果，无需重复处理');
+      toast('Used the saved result');
       if (cached.notice) notice(cached.notice);
       return cached;
     }
@@ -1933,7 +2031,7 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
       try {
         await writeCache(key, result);
       } catch {
-        toast('结果已生成，但本地缓存空间不足。');
+        toast('Done, but the local cache is full.');
       }
       void cloud.put(key, result, Date.now()).catch(() => undefined);
     }
@@ -1944,7 +2042,7 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
   } catch (error) {
     if (!controller.signal.aborted && version === state.loadVersion) {
       notice(errorMessage(error), true);
-    } else toast('已取消处理');
+    } else toast('Cancelled');
     return;
   } finally {
     if (state.job === controller) {
@@ -1957,7 +2055,7 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
 }
 
 function aiContext(): { video: VideoInfo; transcript: Transcript; language: string } {
-  if (!state.video || !state.transcript) throw new Error('请先读取或导入字幕。');
+  if (!state.video || !state.transcript) throw new Error('Load or import subtitles first.');
   return {
     video: state.video,
     transcript: state.transcript,
@@ -2155,7 +2253,7 @@ async function runTranslator(): Promise<void> {
     // Both engines translate progressively around the playhead (Trancy-style):
     // Google uses the instant cloud endpoint, AI uses the configured model in small batches.
     const total = state.transcript!.cues.length;
-    const label = engine === 'ai' ? 'AI 翻译中' : 'Google 翻译中';
+    const label = engine === 'ai' ? 'AI translating' : 'Google translating';
     while (
       !controller.signal.aborted &&
       version === state.loadVersion &&
@@ -2169,7 +2267,7 @@ async function runTranslator(): Promise<void> {
         translateAll = false;
         break;
       }
-      setTranslateStatus(`${label} · ${Object.keys(state.translations).length} / ${total} 句`);
+      setTranslateStatus(`${label} · ${Object.keys(state.translations).length} / ${total} lines`);
       if (engine === 'ai') {
         await translateBatchAi(batch, controller.signal, version);
       } else {
@@ -2191,7 +2289,7 @@ async function runTranslator(): Promise<void> {
       // Stop retrying on failure so a broken model/network can't hammer the API in a loop.
       translationHalted = true;
       const message = errorMessage(error);
-      notice(engine === 'ai' ? `${message}（可切换「默认字幕」用 Google 翻译）` : message, true);
+      notice(engine === 'ai' ? `${message} (switch to Default to use Google Translate)` : message, true);
       setTranslateStatus('');
       if (engine === 'google') $('#google-web-fallback').hidden = false;
     }
@@ -2218,12 +2316,12 @@ function cancelTranslator(): void {
 /** The manual button forces the entire remaining video to translate now. */
 function forceTranslateAll(): void {
   if (!state.transcript?.cues.length) {
-    notice('请先读取或导入字幕。', true);
+    notice('Load or import subtitles first.', true);
     return;
   }
   if (currentEngine() === 'ai' && !engineReady('ai')) {
     openSettings();
-    notice('AI 翻译需要先选择服务商和模型，再填写 Key。');
+    notice('AI translation needs a provider, a model and a key first.');
     return;
   }
   translateAll = true;
@@ -2240,7 +2338,7 @@ async function setEngine(engine: 'google' | 'ai'): Promise<void> {
   if (currentEngine() === engine && !translationHalted) return;
   if (engine === 'ai' && !engineReady('ai')) {
     openSettings();
-    notice('AI 翻译需要先选择服务商和模型，再填写 Key。');
+    notice('AI translation needs a provider, a model and a key first.');
     return;
   }
   savingTranslationEngine = true;
@@ -2294,7 +2392,7 @@ function renderAskScope(): void {
     chip.setAttribute('aria-pressed', String(chip.dataset.scope === state.askScope));
   });
   $<HTMLTextAreaElement>('#question').placeholder =
-    state.askScope === 'library' ? '在你看过的所有视频里搜索…' : '关于这段视频，你想了解什么？';
+    state.askScope === 'library' ? 'Search every video you have watched…' : 'What would you like to know about this video?';
 }
 
 async function searchLibrary(query: string): Promise<void> {
@@ -2320,11 +2418,11 @@ function appendLibraryResults(query: string, matches: LibraryMatch[]): void {
   answer.className = 'answer';
   const label = document.createElement('span');
   label.className = 'answer-label';
-  label.textContent = '资料库检索';
+  label.textContent = 'Library search';
   answer.append(label);
   if (!matches.length) {
     const empty = document.createElement('p');
-    empty.textContent = '资料库里没有相关内容。只有用托管模式处理过的视频会被收录。';
+    empty.textContent = 'Nothing related in your library. Only videos processed in hosted mode are included.';
     answer.append(empty);
   }
   for (const match of matches) {
@@ -2343,7 +2441,7 @@ function appendLibraryResults(query: string, matches: LibraryMatch[]): void {
       else card.disabled = true;
     }
     const title = document.createElement('h4');
-    title.textContent = current ? '本视频' : match.title || '未命名视频';
+    title.textContent = current ? 'This video' : match.title || 'Untitled video';
     const text = document.createElement('p');
     text.textContent = match.text;
     const where = document.createElement('span');
@@ -2360,14 +2458,14 @@ function appendLibraryResults(query: string, matches: LibraryMatch[]): void {
 /** Earlier exchanges sent along with a question, so a follow-up can refer back to them. */
 const HISTORY_TURNS = 4;
 /** The mascot's head gives answers a face; while a reply is pending it blinks faster. */
-const ANSWER_HEAD = `<div class="answer-head"><span class="ai-avatar" aria-hidden="true">${MASCOT_HEAD}</span><span class="answer-label">旁听 AI</span></div>`;
+const ANSWER_HEAD = `<div class="answer-head"><span class="ai-avatar" aria-hidden="true">${MASCOT_HEAD}</span><span class="answer-label">Sidenote AI</span></div>`;
 
 /**
  * The viewer's side of an exchange, as in any chat: who asked, then what. The name sits outside
  * the bubble because the bubble's text is what goes back to the model as history.
  */
 function userTurn(question: string): string {
-  const name = state.settings?.accountEmail.split('@')[0] || '我';
+  const name = state.settings?.accountEmail.split('@')[0] || 'Me';
   return `<div class="user-turn"><div class="user-head"><span class="user-name">${esc(name)}</span><span class="user-avatar" aria-hidden="true">${esc([...name][0]!.toUpperCase())}</span></div><div class="user-message">${esc(question)}</div></div>`;
 }
 
@@ -2403,7 +2501,7 @@ async function ask(question: string): Promise<void> {
 
 function appendExchange(question: string): HTMLElement {
   const item = document.createElement('section');
-  item.innerHTML = `${userTurn(question)}<div class="answer is-pending" aria-busy="true">${ANSWER_HEAD}<div class="pending"><span class="pending-label">正在准备内容…</span><span class="pending-time" aria-hidden="true"></span><button type="button" class="text-button stop-answer">停止回答</button></div></div>`;
+  item.innerHTML = `${userTurn(question)}<div class="answer is-pending" aria-busy="true">${ANSWER_HEAD}<div class="pending"><span class="pending-label">Getting ready…</span><span class="pending-time" aria-hidden="true"></span><button type="button" class="text-button stop-answer">Stop</button></div></div>`;
   item.querySelector('.stop-answer')?.addEventListener('click', () => state.job?.abort());
   $('#messages').append(item);
   $('#messages').scrollTo({ top: $('#messages').scrollHeight, behavior: 'smooth' });
@@ -2431,8 +2529,8 @@ function chatHistory(): ChatTurn[] {
 /** Stands on its own: every clip keeps its timestamp, its source line and what you wrote. */
 function clipsMarkdown(): string {
   const video = state.video;
-  const lines = [`# ${video?.title ?? '视频'} · 笔记`, ''];
-  if (video?.url) lines.push(`来源：${video.url}`, '');
+  const lines = [`# ${video?.title ?? 'Video'} · Notes`, ''];
+  if (video?.url) lines.push(`Source: ${video.url}`, '');
   for (const clip of state.clips) {
     lines.push(`## ${formatTime(clip.start)}`, '', clip.text, '');
     if (clip.translation) lines.push(`> ${clip.translation}`, '');
@@ -2444,7 +2542,7 @@ function clipsMarkdown(): string {
 /** The bundled subset font is ~1.5 MB, so it is fetched only when a PDF is actually exported. */
 async function pdfFont(): Promise<Uint8Array> {
   const response = await fetch(chrome.runtime.getURL('fonts/NotoSansSC-Subset.otf'));
-  if (!response.ok) throw new Error('中文字体加载失败，无法生成 PDF。');
+  if (!response.ok) throw new Error('Could not load the CJK font, so the PDF was not made.');
   return new Uint8Array(await response.arrayBuffer());
 }
 
@@ -2469,7 +2567,7 @@ function describeSubtitleExport(): void {
   const missing = subtitleChoice('subtitle-content') === 'original' ? 0 : untranslatedCount();
   const status = $('#export-subtitles-status');
   status.textContent = missing
-    ? `还有 ${missing} 句没有译文，导出时会先用${currentEngine() === 'ai' ? ' AI ' : ' Google '}翻译补齐。`
+    ? `${missing} lines have no translation yet; ${currentEngine() === 'ai' ? 'AI' : 'Google'} will fill them in before export.`
     : '';
   status.hidden = !missing;
 }
@@ -2494,7 +2592,7 @@ async function exportSubtitles(): Promise<void> {
       while (translator && state.transcript === transcript) {
         const total = transcript.cues.length;
         status.hidden = false;
-        status.textContent = `正在翻译 ${total - untranslatedCount()} / ${total} 句，完成后自动下载…`;
+        status.textContent = `Translating ${total - untranslatedCount()} / ${total} lines; it downloads when done…`;
         await new Promise((resolve) => window.setTimeout(resolve, 400));
       }
       if (state.transcript !== transcript) return;
@@ -2504,7 +2602,7 @@ async function exportSubtitles(): Promise<void> {
       end: cue.end,
       lines: subtitleLines(cue.text, state.translations[cue.id], content),
     }));
-    const name = `${video.title} 字幕`;
+    const name = `${video.title} subtitles`;
     if (format === 'pdf') {
       const [{ buildSubtitlePdf }, font] = await Promise.all([import('../core/pdf'), pdfFont()]);
       const pdf = await buildSubtitlePdf(video, entries, { font });
@@ -2514,7 +2612,7 @@ async function exportSubtitles(): Promise<void> {
       downloadFile(`${name}.md`, markdown, 'text/markdown;charset=utf-8');
     } else downloadFile(`${name}.srt`, buildSrt(entries), 'application/x-subrip;charset=utf-8');
     const missing = content === 'original' ? 0 : untranslatedCount();
-    if (missing) notice(`有 ${missing} 句没能翻译，导出的字幕里这些句子只有原文。`, true);
+    if (missing) notice(`${missing} lines could not be translated; they are exported in the original only.`, true);
     closeExport();
   } finally {
     exportingSubtitles = false;
@@ -2525,9 +2623,9 @@ async function exportSubtitles(): Promise<void> {
 
 function exportNotes(): void {
   closeExport();
-  if (!state.clips.length) throw new Error('还没有任何笔记。');
+  if (!state.clips.length) throw new Error('No notes yet.');
   downloadFile(
-    `${state.video?.title ?? '视频'} 笔记.md`,
+    `${state.video?.title ?? 'Video'} notes.md`,
     clipsMarkdown(),
     'text/markdown;charset=utf-8',
   );
@@ -2544,7 +2642,7 @@ function openSettings(): void {
   const provider = $<HTMLSelectElement>('#provider');
   provider.replaceChildren(...PROVIDERS.map((item) => new Option(item.label, item.id)));
   if (settings.provider === 'custom') {
-    const legacy = new Option('旧配置 · 请选择服务商后更新', 'custom');
+    const legacy = new Option('Old setup · choose a provider to update', 'custom');
     legacy.disabled = true;
     provider.add(legacy, 0);
   }
@@ -2552,12 +2650,12 @@ function openSettings(): void {
   renderProviderModels(settings.model);
   $<HTMLInputElement>('#api-key').value = '';
   $<HTMLInputElement>('#api-key').placeholder = settings.hasApiKey
-    ? '已保存密钥；留空保持不变'
-    : '输入 API Key';
+    ? 'Key saved; leave empty to keep it'
+    : 'Enter API key';
   $<HTMLInputElement>('#remember-key').checked = settings.rememberKey;
   $('#key-status').textContent = settings.hasApiKey
-    ? '密钥已配置，仅 AI 后台使用。更换服务商后需填写对应的 Key。'
-    : '密钥不会显示在视频页面。';
+    ? 'Key set, used only in the background. A new provider needs its own key.'
+    : 'The key is never shown on the video page.';
   $('#settings-error').hidden = true;
   renderSettingsMode(settings.mode);
   $<HTMLDialogElement>('#settings-dialog').showModal();
@@ -2581,21 +2679,21 @@ function renderSettingsMode(mode: RunMode): void {
   byokFields.disabled = hosted;
   $('#byok-actions').hidden = hosted;
   $('#account-email').textContent = state.settings?.accountEmail || '';
-  $('#account-summary').textContent = '点「刷新状态」查看订阅与今日用量。';
+  $('#account-summary').textContent = 'Tap Refresh to see your plan and today’s usage.';
   $('#mode-hint').textContent = hosted
-    ? 'Google 账号一键登录，不用申请和填写 API Key，全部 AI 功能开箱即用，另享跨视频「我的资料库」。目前内测中，仅限受邀用户。'
-    : '扩展免费，按你在服务商那里的实际用量付费；字幕和提问只发给你选择的服务商。';
+    ? 'Sign in with Google, no API key needed: every AI feature works out of the box, plus My library across videos. Invite-only beta for now.'
+    : 'The extension is free; you pay your provider for what you use. Subtitles and questions go only to the provider you choose.';
   updateConnectionTest();
 }
 
 async function switchMode(mode: RunMode): Promise<void> {
-  if (state.job) throw new Error('请先等待当前任务完成，或取消任务后再切换运行方式。');
+  if (state.job) throw new Error('Wait for the current task, or cancel it, before switching how AI runs.');
   if (state.settings?.mode === mode) return;
   if (mode === 'hosted' && state.settings) {
     // Requesting host access needs the user gesture this click already provides.
     const origin = getOriginPattern(state.settings.serverUrl);
     if (!(await chrome.permissions.request({ origins: [origin] })))
-      throw new Error('未获得访问托管服务的授权，无法切换。');
+      throw new Error('Access to the hosted service was not granted, so nothing changed.');
   }
   state.settings = await send<PublicSettings>({ type: 'settings:save', settings: { mode } });
   renderSettingsMode(mode);
@@ -2619,7 +2717,7 @@ async function signIn(): Promise<void> {
     // Asked inside the click, the only moment Chrome allows it.
     const origin = getOriginPattern(state.settings.serverUrl);
     if (!(await chrome.permissions.request({ origins: [origin] })))
-      throw new Error('需要允许访问旁听服务，才能把笔记保存到你的账号。');
+      throw new Error('Allow access to the Sidenote service to save notes to your account.');
     await send<PublicSettings>({ type: 'account:signIn' });
     // Starting over is simpler than finishing half an initialisation, and it guarantees nothing
     // from before sign-in, or from another account, is still on screen.
@@ -2654,12 +2752,12 @@ function renderProviderModels(savedModel?: string): void {
     model.value = provider.models.some((item) => item.id === savedModel)
       ? savedModel!
       : provider.defaultModel;
-  else model.add(new Option(savedModel || '请先选择服务商', savedModel || ''));
+  else model.add(new Option(savedModel || 'Choose a provider first', savedModel || ''));
   model.disabled = !provider;
   $<HTMLButtonElement>('#save-settings').disabled = !provider;
   $('#provider-hint').textContent = provider
-    ? (provider.note ?? '直连官方服务，地址已内置。模型可用性取决于你的账户权限。')
-    : '原有配置已保留。请选择服务商与模型，并填写对应 Key 后更新。';
+    ? (provider.note ?? 'Connects to the official service directly. Which models work depends on your account.')
+    : 'Your old setup is kept. Choose a provider and model, and enter its key, to update.';
 }
 
 function updateConnectionTest(): void {
@@ -2667,10 +2765,10 @@ function updateConnectionTest(): void {
   if (saved?.mode === 'hosted') {
     $<HTMLButtonElement>('#test-connection').disabled = testingConnection || !saved.hasSession;
     $('#test-connection').textContent = testingConnection
-      ? '正在检查账号…'
+      ? 'Checking account…'
       : saved.hasSession
-        ? '检查账号状态'
-        : '登录后可检查';
+        ? 'Check account status'
+        : 'Sign in to check';
     return;
   }
   const unchanged =
@@ -2680,10 +2778,10 @@ function updateConnectionTest(): void {
   $<HTMLButtonElement>('#test-connection').disabled =
     testingConnection || !saved?.hasApiKey || !unchanged;
   $('#test-connection').textContent = testingConnection
-    ? '正在连接已保存的服务…'
+    ? 'Connecting to the saved service…'
     : unchanged
-      ? '测试已保存的连接'
-      : '保存后测试此模型';
+      ? 'Test the saved connection'
+      : 'Save, then test this model';
 }
 
 async function saveSettings(): Promise<void> {
@@ -2691,17 +2789,17 @@ async function saveSettings(): Promise<void> {
   const button = $<HTMLButtonElement>('#save-settings');
   button.disabled = true;
   try {
-    if (state.job) throw new Error('请先等待当前任务完成，或取消任务后再修改 AI 设置。');
+    if (state.job) throw new Error('Wait for the current task, or cancel it, before changing AI settings.');
     const provider = selectedProvider();
-    if (!provider) throw new Error('请先选择服务商。');
+    if (!provider) throw new Error('Choose a provider first.');
     const baseUrl = provider.baseUrl;
     const model = $<HTMLSelectElement>('#model').value;
     if (!provider.models.some((item) => item.id === model))
-      throw new Error('请选择此服务商的模型。');
+      throw new Error('Choose a model for this provider.');
     const apiKey = $<HTMLInputElement>('#api-key').value.trim();
     // Request is directly descended from the submit gesture, before any network work.
     const allowed = await chrome.permissions.request({ origins: [getOriginPattern(baseUrl)] });
-    if (!allowed) throw new Error('未获得 API 服务访问权限，设置尚未保存。');
+    if (!allowed) throw new Error('Access to the API was not granted, so settings were not saved.');
     state.settings = await send<PublicSettings>({
       type: 'settings:save',
       settings: {
@@ -2718,7 +2816,7 @@ async function saveSettings(): Promise<void> {
     translationHalted = false;
     maybeTranslate();
     toast(
-      state.settings.hasApiKey ? '设置已保存，可开始使用 AI' : '偏好已保存，填写 Key 后可使用 AI',
+      state.settings.hasApiKey ? 'Saved. AI is ready' : 'Preferences saved. Enter a key to use AI',
     );
   } catch (error) {
     $('#settings-error').hidden = false;
@@ -2733,8 +2831,8 @@ async function importTranscript(): Promise<void> {
   const file = input.files?.[0];
   input.value = '';
   if (!file) return;
-  if (!state.video) throw new Error('请先在 YouTube 打开一个视频，再导入对应字幕。');
-  if (file.size > 8 * 1024 * 1024) throw new Error('字幕文件不能超过 8 MB。');
+  if (!state.video) throw new Error('Open a YouTube video first, then import its subtitles.');
+  if (file.size > 8 * 1024 * 1024) throw new Error('Subtitle files must be 8 MB or smaller.');
   const videoId = state.video.id;
   const version = ++state.loadVersion;
   state.job?.abort();
@@ -2747,7 +2845,7 @@ async function importTranscript(): Promise<void> {
     );
     if (version !== state.loadVersion || state.video?.id !== videoId) return;
     installTranscript({ videoId, language: 'auto', source: 'import', coverage: 'unknown', cues });
-    toast(`已导入 ${cues.length} 句字幕`);
+    toast(`Imported ${cues.length} lines`);
   } finally {
     if (version === state.loadVersion) state.loading = false;
     updateActions();
@@ -2760,12 +2858,12 @@ function bindEvents(): void {
     $<HTMLInputElement>('#api-key').value = '';
     $<HTMLInputElement>('#api-key').placeholder =
       state.settings?.provider === selectedProvider()?.id && state.settings?.hasApiKey
-        ? '已保存密钥；留空保持不变'
-        : '输入此服务商的 API Key';
+        ? 'Key saved; leave empty to keep it'
+        : 'Enter this provider’s API key';
     $('#key-status').textContent =
       state.settings?.provider === selectedProvider()?.id
-        ? '密钥仅供此服务商使用。'
-        : '请填写此服务商的 Key；保存时会清除上一家服务的密钥。';
+        ? 'The key is used only for this provider.'
+        : 'Enter this provider’s key; saving clears the previous provider’s key.';
     connectionFormChanged();
   });
   on('#model', 'change', connectionFormChanged);
@@ -2827,6 +2925,7 @@ function bindEvents(): void {
       void ask(data.question).catch((error: unknown) => notice(errorMessage(error), true));
     }
     if (data.guide !== undefined) toggleGuide(Number(data.guide));
+    if (data.guideLanguage) setGuideLanguage(data.guideLanguage as GuideLanguage);
     if (data.retellAttempt) {
       shownAttempt = data.retellAttempt;
       renderRetell();
@@ -2922,7 +3021,7 @@ function bindEvents(): void {
     state.clips = [];
     renderClips();
     await persistClips();
-    toast('笔记已清空');
+    toast('Notes cleared');
   });
   $('#explain-panel-body').addEventListener('input', (event) => {
     const target = event.target as HTMLTextAreaElement;
@@ -2973,7 +3072,7 @@ function bindEvents(): void {
   for (const event of ['wheel', 'touchmove'])
     $('#transcript-list').addEventListener(event, () => setFollow(false), { passive: true });
   on('#display-mode', 'change', () =>
-    applyDisplayMode($<HTMLSelectElement>('#display-mode').value as DisplayMode),
+    applyListMode($<HTMLSelectElement>('#display-mode').value as DisplayMode),
   );
   on('#font-size', 'change', () => {
     $('#transcript-list').classList.toggle(
@@ -3041,8 +3140,8 @@ function bindEvents(): void {
     $('#account-summary').textContent =
       status.usage.dailyJobLimit === 0
         ? // Zero is not an exhausted day: it is an account the subscription has not been opened for.
-          `已登录 ${state.settings?.accountEmail || ''}。当前账号未开通订阅，AI 任务请改用自己的 Key。`
-        : `已登录 ${state.settings?.accountEmail || ''}。今日还可发起 ${left} 个任务。`;
+          `Signed in as ${state.settings?.accountEmail || ''}. This account has no plan; use your own key for AI.`
+        : `Signed in as ${state.settings?.accountEmail || ''}. ${left} tasks left today.`;
   });
   on('#test-connection', 'click', async () => {
     if (testingConnection) return;
@@ -3057,7 +3156,7 @@ function bindEvents(): void {
     };
     try {
       await send({ type: 'ai:test' });
-      displayResult('连接成功，模型可以正常响应。');
+      displayResult('Connected. The model responds.');
     } catch (error) {
       displayResult(errorMessage(error));
     } finally {
@@ -3069,13 +3168,13 @@ function bindEvents(): void {
     connectionFormChanged();
     state.settings = await send<PublicSettings>({ type: 'settings:clearKey' });
     $<HTMLInputElement>('#api-key').value = '';
-    $('#key-status').textContent = '密钥已清除。';
+    $('#key-status').textContent = 'Key cleared.';
     updateConnectionTest();
     updateActions();
   });
   on('#clear-cache', 'click', async () => {
     await clearCache();
-    toast('本机缓存已清除，账号里保存的结果不受影响');
+    toast('Local cache cleared; results in your account are untouched');
   });
   on('#export-open', 'click', () => {
     const menu = $('#export-menu');
@@ -3137,7 +3236,7 @@ function bindEvents(): void {
               notice(errorMessage(error), true),
             );
         }
-        // The CC button cycles the same setting the drawer's 字幕显示 does, so the two agree.
+        // The CC menu sets the caption under the video only; the list keeps its own mode.
         if (event.data.action === 'captions-mode' && typeof event.data.value === 'string') {
           const wanted = event.data.value;
           const showing = wanted !== 'off';
@@ -3159,24 +3258,24 @@ function bindEvents(): void {
 function bindGuide(): void {
   const steps = [
     [
-      '进入即翻，无需 Key',
-      '默认使用 Google 云端翻译（「默认字幕」），免 Key、免下载语言包，字幕载入后随播放自动显示双语。想用自己的模型时，点字幕区的「AI 字幕」切换到已配置的 AI。',
+      'Translated from the start, no key',
+      'Default uses Google Translate: no key, no language packs, bilingual as soon as subtitles load. To use your own model, switch to AI in the subtitles.',
     ],
     [
-      '字幕跟着视频走',
-      '优先读取 YouTube 原生字幕；没有字幕时可导入 SRT / VTT。点击一句字幕就能跳转，手动滚动后点击恢复跟随。',
+      'Subtitles follow the video',
+      'YouTube subtitles are read first; without them, import SRT / VTT. Tap a line to jump there; after scrolling, tap Resume follow.',
     ],
     [
-      '双语字幕自动跟随',
-      '字幕载入后自动随播放逐句翻译，视频下方与右侧列表同步显示双语，当前句高亮。AI 翻译优先翻译播放位置附近以节省额度；需要整片译文可点「翻译全部」，或切换到 Google 引擎一次译完。可随时关闭自动翻译或切换原文 / 译文。',
+      'Bilingual, as it plays',
+      'Lines are translated as the video plays, under the video and in the list, with the current line highlighted. AI translates the nearest lines first to save credit; use Translate all, or Google, for everything at once. The video and the list each choose original, translation or both.',
     ],
     [
-      '带着问题看，再问到懂',
-      '在 AI 设置中选择服务商、模型并填写 Key。「引导提问」先列出视频要回答的关键问题，点时间点直接跳过去；还没懂的地方，到「问答」里接着问。',
+      'Watch with questions, ask until it is clear',
+      'Choose a provider, model and key in AI settings. Guide lists the key questions the video answers, in English and your language; tap a time to jump there. Still unsure? Ask in Q&A.',
     ],
     [
-      '把收获带走',
-      '笔记和术语保存在你的账号里，换台电脑也在；字幕可导出 SRT、Markdown 和 PDF，笔记可导出 Markdown，都在本机生成。关闭学习页面会取消进行中的 AI 任务。',
+      'Explain it back, keep what you learn',
+      'Retell the video in English and get feedback. Notes, terms and retellings are kept in your account; subtitles export as SRT, Markdown or PDF, made on this computer.',
     ],
   ];
   let index = 0;
@@ -3187,7 +3286,7 @@ function bindGuide(): void {
     $('#guide-copy').textContent = step[1] || '';
     $('#guide-count').textContent = `0${index + 1} / 05`;
     $<HTMLButtonElement>('#guide-prev').disabled = index === 0;
-    $('#guide-next').textContent = index === 4 ? '开始学习' : '下一步';
+    $('#guide-next').textContent = index === 4 ? 'Start' : 'Next';
   };
   on('#guide-open', 'click', () => {
     index = 0;
@@ -3208,6 +3307,7 @@ function bindGuide(): void {
 }
 
 async function initialize(): Promise<void> {
+  if (params.get('view') === 'retell') showTab('retell');
   $('#job-mascot').innerHTML = MASCOT_LOADING;
   for (const mark of document.querySelectorAll('.cat-mark')) mark.innerHTML = MASCOT_AVATAR;
   state.settings = await send<PublicSettings>({ type: 'settings:get' });
@@ -3225,10 +3325,10 @@ async function initialize(): Promise<void> {
     // different builds. Every button would be dead and the header would sit on its placeholder,
     // looking like a video that never connects. Raw DOM here: the helpers are what just failed.
     const title = document.querySelector('#video-title');
-    if (title) title.textContent = '扩展文件版本不一致';
+    if (title) title.textContent = 'Extension files do not match';
     const list = document.querySelector('#transcript-list');
     if (list)
-      list.textContent = '面板文件和程序来自不同的构建，请到 chrome://extensions 重新加载扩展。';
+      list.textContent = 'The panel and its code come from different builds. Reload the extension at chrome://extensions.';
     throw error;
   }
   updateActions();
@@ -3245,16 +3345,16 @@ async function initialize(): Promise<void> {
   // Notes from before accounts go up once; with none left this never reaches the network.
   void uploadLegacyClips(cloud).catch(() => undefined);
   if (params.has('settings') || !Number.isInteger(tabId) || tabId < 0) {
-    $('#video-title').textContent = '打开 YouTube 视频，开始学习';
+    $('#video-title').textContent = 'Open a YouTube video to start';
     $('#transcript-list').innerHTML =
-      '<div class="empty"><h2>在视频页面使用旁听</h2><p>打开 YouTube 视频后，点击浏览器工具栏中的旁听图标。</p></div>';
+      '<div class="empty"><h2>Use Sidenote on a video page</h2><p>Open a YouTube video, then tap the Sidenote icon in the toolbar.</p></div>';
     openSettings();
     return;
   }
   try {
     updateVideo(await send<VideoInfo>({ type: 'video:get', tabId }));
   } catch (error) {
-    $('#video-title').textContent = '尚未连接到视频';
+    $('#video-title').textContent = 'Not connected to a video';
     notice(errorMessage(error), true);
   }
 }

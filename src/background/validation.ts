@@ -137,7 +137,7 @@ function outputText(max: number, required = true) {
       return value;
     }, z.string())
     .transform((value) => value.trim().slice(0, max));
-  return required ? text.refine((value) => value.length > 0, '文本为空') : text.catch('');
+  return required ? text.refine((value) => value.length > 0, 'empty text') : text.catch('');
 }
 
 /** Models routinely return "4:19" or "01:04:19" where the schema asks for seconds. */
@@ -217,7 +217,7 @@ export const summarySchema: z.ZodType<Summary> = z.object({
       points: outputArray(outputText(2000), 20),
     }),
     60,
-  ).refine((sections) => sections.length > 0, '总结缺少章节'),
+  ).refine((sections) => sections.length > 0, 'summary has no sections'),
   takeaways: outputArray(outputText(2000), 30),
   mindmap: mindMapSchema(6).transform(pruneMindMap).optional(),
 });
@@ -255,7 +255,7 @@ export const outlineSchema: z.ZodType<Outline> = z.object({
       kind: outputKind,
     }),
     80,
-  ).refine((sections) => sections.length > 0, '内容目录为空'),
+  ).refine((sections) => sections.length > 0, 'outline is empty'),
 });
 
 export const guideSchema: z.ZodType<Guide> = z.object({
@@ -264,10 +264,36 @@ export const guideSchema: z.ZodType<Guide> = z.object({
       question: outputText(400),
       start: outputSeconds,
       answer: outputText(1200, false),
+      questionEn: outputText(400, false).optional(),
+      answerEn: outputText(1200, false).optional(),
     }),
     12,
-  ).refine((questions) => questions.length > 0, '未生成任何引导问题'),
-});
+  ).refine((questions) => questions.length > 0, 'no guide questions'),
+})
+  // Checked here, not per item: a missing field there would silently drop the question, and the
+  // model would only hear that no questions came back. Named by path, it can fill in the gap.
+  .superRefine((guide, context) => {
+    guide.questions.forEach((item, index) => {
+      const check = (field: 'questionEn' | 'answerEn', text: string | undefined, required: boolean) => {
+        if (!text) {
+          if (required)
+            context.addIssue({ code: 'custom', path: ['questions', index, field], message: 'missing; write it in English' });
+        } else if (!isEnglish(text))
+          // Models told to write in the reader's language tend to fill these in it too.
+          context.addIssue({ code: 'custom', path: ['questions', index, field], message: 'must be written in English, not translated into the requested language' });
+      };
+      check('questionEn', item.questionEn, true);
+      check('answerEn', item.answerEn, Boolean(item.answer));
+    });
+  });
+
+const CJK = /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af]/g;
+/** Mostly Latin letters. A Chinese name or term inside English text is fine. */
+export function isEnglish(text: string): boolean {
+  const cjk = text.match(CJK)?.length ?? 0;
+  const latin = text.match(/[A-Za-z]/g)?.length ?? 0;
+  return latin > 0 && cjk * 2 < latin;
+}
 
 /** One batch's worth of terms. Merging and de-duplication happen after every batch returns. */
 export const glossarySchema: z.ZodType<Glossary> = z.object({

@@ -102,11 +102,11 @@ export class YoutubePlayer {
         const code = Number(message.info);
         this.onError(
           [101, 150].includes(code)
-            ? '此视频不允许嵌入播放，请通过左上角返回 YouTube。已读取的字幕和笔记仍可使用。'
-            : `YouTube 播放器暂时无法播放（${Number.isFinite(code) ? code : '未知错误'}），可返回原视频检查后重试。`,
+            ? 'This video cannot be embedded. Go back to YouTube from the top left; its subtitles and notes still work here.'
+            : `The YouTube player cannot play right now (${Number.isFinite(code) ? code : 'unknown error'}). Check the original video and try again.`,
         );
       } else if (message.event === 'onAutoplayBlocked') {
-        this.onError('浏览器阻止了自动播放，请点击视频内的播放按钮。');
+        this.onError('The browser blocked autoplay. Press play in the video.');
       }
     };
     window.addEventListener('message', this.receive);
@@ -124,7 +124,7 @@ export class YoutubePlayer {
     this.timer = window.setInterval(() => {
       if (++this.attempts > 60) {
         clearInterval(this.timer);
-        this.onError('播放器连接较慢，请检查网络；字幕和 AI 功能可继续使用。');
+        this.onError('The player is slow to connect; check your network. Subtitles and AI still work.');
         return;
       }
       this.send({ event: 'listening' });
@@ -192,10 +192,10 @@ export class YoutubePlayer {
   }
   private requireReady() {
     if (!this.sourceMatches) throw new Error(this.identityError());
-    if (!this.ready) throw new Error('视频播放器尚未就绪，请先点击视频播放。');
+    if (!this.ready) throw new Error('The player is not ready. Press play in the video first.');
   }
   private identityError() {
-    return '播放器已切换到其他视频，已暂停同步。请刷新本学习页继续原视频，或从新视频重新打开旁听。';
+    return 'The player moved to another video, so syncing paused. Refresh this page for the original, or open Sidenote from the new video.';
   }
   dispose() {
     clearInterval(this.timer);

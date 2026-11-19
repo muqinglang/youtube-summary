@@ -205,7 +205,7 @@ class Writer {
         color: MUTED,
       });
     });
-    const note = '由旁听生成 · 时间点可点击返回视频对应位置';
+    const note = 'Made with Sidenote · tap a time to return to that point in the video';
     this.pages.forEach((page) => {
       page.drawText(this.clean(note), {
         x: MARGIN.left,
@@ -226,11 +226,11 @@ const STAMP: Style = { size: 9.5, lineHeight: 18, color: LINK };
 
 function writeSource(writer: Writer, source: string | undefined): void {
   if (!source) {
-    writer.text('来源：无有效视频链接', META);
+    writer.text('Source: no valid video link', META);
     return;
   }
   writer.row(META.lineHeight);
-  const after = writer.inline('来源：', META, MARGIN.left);
+  const after = writer.inline('Source: ', META, MARGIN.left);
   writer.inline(source, { ...META, color: LINK }, after, source);
 }
 
@@ -246,16 +246,16 @@ export async function buildSubtitlePdf(
   const pdf = await PDFDocument.create();
   pdf.registerFontkit(fontkit);
   const font = await pdf.embedFont(options.font, { subset: true });
-  pdf.setTitle(`${video.title} · 字幕`);
+  pdf.setTitle(`${video.title} · Subtitles`);
   pdf.setAuthor(video.author || 'YouTube');
-  pdf.setCreator('Sidenote 旁听');
+  pdf.setCreator('Sidenote');
 
   const writer = new Writer(pdf, font);
-  writer.text('SIDENOTE / 旁听 · 视频字幕', BRAND);
+  writer.text('SIDENOTE · Video subtitles', BRAND);
   writer.gap(6);
   writer.text(video.title, TITLE);
   writer.gap(8);
-  writer.text(`作者：${video.author || 'YouTube'}`, META);
+  writer.text(`Author: ${video.author || 'YouTube'}`, META);
   writeSource(writer, sourceUrl({ video }));
   writer.rule();
   for (const entry of entries) {

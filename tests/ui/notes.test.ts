@@ -103,7 +103,7 @@ describe('clip storage', () => {
   it('refuses a write that would exceed the budget, keeping what is stored', async () => {
     await writeClips('videoA', [clip({ comment: '原有笔记' })]);
     const huge = Array.from({ length: 40 }, () => clip({ comment: 'x'.repeat(100_000) }));
-    await expect(writeClips('videoA', huge)).rejects.toThrow('存储上限');
+    await expect(writeClips('videoA', huge)).rejects.toThrow('storage limit');
     // The failed write must not have destroyed the notes already saved.
     expect((await readClips('videoA'))[0]?.comment).toBe('原有笔记');
   });

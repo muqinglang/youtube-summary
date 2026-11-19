@@ -31,7 +31,7 @@ export function createHostedRunner(settings: Settings, options: HostedOptions = 
     test: async (signal) => {
       const status = await client.me(signal);
       const left = Math.max(0, status.usage.dailyJobLimit - status.usage.jobsToday);
-      return { message: `已登录 ${status.user.email}，今日还可发起 ${left} 个任务。` };
+      return { message: `Signed in as ${status.user.email}. ${left} tasks left today.` };
     },
   };
 }

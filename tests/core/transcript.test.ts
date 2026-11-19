@@ -213,7 +213,7 @@ describe('parseTranscript', () => {
     '{"events":[{"tStartMs":-5,"dDurationMs":1000,"segs":[{"utf8":"x"}]}]}',
     '{"events":[{"tStartMs":0,"dDurationMs":1000,"segs":[{"utf8":"x","tOffsetMs":3000}]}]}',
   ])('rejects empty or malformed input with a useful error: %s', (input) => {
-    expect(() => parseTranscript(input)).toThrow(/字幕|XML|JSON/);
+    expect(() => parseTranscript(input)).toThrow(/subtitle|line|segment|XML|JSON/i);
   });
 
   it('rejects resource-limit violations instead of truncating text', () => {
@@ -222,7 +222,7 @@ describe('parseTranscript', () => {
       parseTranscript('1\n00:00:00,000 --> 00:00:01,000\n' + '字'.repeat(100_001)),
     ).toThrow('100,000');
     expect(() => normalizeCues([cue(0, Infinity)])).toThrow();
-    expect(() => normalizeCues([cue(0, 604_801)])).toThrow('7 天');
+    expect(() => normalizeCues([cue(0, 604_801)])).toThrow('7 days');
   });
 });
 

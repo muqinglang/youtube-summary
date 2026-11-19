@@ -61,13 +61,13 @@ describe('native panel to readable caption resource', () => {
       { timestamp: '0:00', text: '<img src=x onerror=alert(1)> "quote"' },
     ]);
     expect(JSON.parse(raw).events[0].segs[0].utf8).toBe('<img src=x onerror=alert(1)> "quote"');
-    expect(() => nativeSegmentsToJson3([])).toThrow('没有可读取');
-    expect(() => nativeSegmentsToJson3([{ timestamp: '0:00', text: ' ' }])).toThrow('格式暂不支持');
+    expect(() => nativeSegmentsToJson3([])).toThrow('no readable');
+    expect(() => nativeSegmentsToJson3([{ timestamp: '0:00', text: ' ' }])).toThrow('format is not supported');
     expect(() => nativeSegmentsToJson3([{ timestamp: 'bad', text: 'Source' }])).toThrow(
-      '格式暂不支持',
+      'format is not supported',
     );
     expect(() => nativeSegmentsToJson3([{ timestamp: '0:00', text: 'x'.repeat(10001) }])).toThrow(
-      '内容过大',
+      'too large',
     );
   });
 });

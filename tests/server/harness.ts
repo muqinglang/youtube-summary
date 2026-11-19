@@ -128,7 +128,7 @@ export function countingClient(): CountingClient {
         return schema.parse({ sections: [{ title: 'Intro', start: 0 }] });
       if (system.includes('"questions"'))
         return schema.parse({
-          questions: [{ question: '这段在讲什么？', start: 0, answer: '开场介绍。' }],
+          questions: [{ question: '这段在讲什么？', start: 0, answer: '开场介绍。', questionEn: 'What is this part about?', answerEn: 'The opening.' }],
         });
       return schema.parse({
         title: 'Summary',

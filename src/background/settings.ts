@@ -40,7 +40,7 @@ export const DEFAULT_SETTINGS: Settings = {
 
 const settingsSchema = z.object({
   mode: z.enum(['byok', 'hosted']),
-  serverUrl: z.string().max(2000).refine(isAllowedHostedUrl, '托管服务地址不在允许列表中。'),
+  serverUrl: z.string().max(2000).refine(isAllowedHostedUrl, 'That hosted service address is not allowed.'),
   sessionToken: z.string().trim().max(4096),
   accountEmail: z.string().trim().max(320),
   provider: z.enum(['openai', 'deepseek', 'anthropic', 'opencode', 'opencode-go', 'custom']),
@@ -135,8 +135,8 @@ async function updateSettings(patch: Partial<Settings>): Promise<PublicSettings>
     // The panel is read from disk on every load, this worker only when the extension is reloaded.
     // So a provider the panel offers and this worker has never heard of means exactly one thing.
     if (patch.provider && !settingsSchema.shape.provider.safeParse(patch.provider).success)
-      throw new AiError('这个服务商需要更新后的扩展，请到 chrome://extensions 刷新扩展后重试。');
-    throw new AiError('设置格式不正确，请检查翻译方式、模型、语言和提示词长度。');
+      throw new AiError('This provider needs a newer extension. Reload it at chrome://extensions and try again.');
+    throw new AiError('Settings are malformed. Check the translation engine, model and language.');
   }
   const current = await readSettings();
   const suppliedBaseUrl =
@@ -148,13 +148,13 @@ async function updateSettings(patch: Partial<Settings>): Promise<PublicSettings>
       : current.provider);
   const provider = getProvider(providerId);
   if (provider && suppliedBaseUrl !== undefined && suppliedBaseUrl !== provider.baseUrl)
-    throw new AiError('此提供商使用固定 API 地址，请重新选择提供商。');
+    throw new AiError('This provider uses a fixed address. Choose the provider again.');
   const baseUrl = provider?.baseUrl ?? suppliedBaseUrl ?? current.baseUrl;
   const providerChanged = providerId !== current.provider;
   const model =
     parsed.data.model ?? (providerChanged && provider ? provider.defaultModel : current.model);
   if (provider && !provider.models.some((option) => option.id === model))
-    throw new AiError('所选模型不属于此提供商，请从模型列表中重新选择。');
+    throw new AiError('That model is not from this provider. Choose one from the list.');
   const originChanged = new URL(baseUrl).origin !== new URL(current.baseUrl).origin;
   // A blank key field means "keep existing". A dedicated action clears the key.
   // Changing providers never silently sends the previous provider's credential.

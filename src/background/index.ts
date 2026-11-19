@@ -55,7 +55,7 @@ function isYoutubeUrl(raw: string | undefined): boolean {
 
 function validateJobId(jobId: unknown): asserts jobId is string {
   if (typeof jobId !== 'string' || !/^[\w-]{1,100}$/.test(jobId))
-    throw new AiError('任务编号无效。');
+    throw new AiError('Invalid job id.');
 }
 
 async function executeJob(
@@ -65,8 +65,8 @@ async function executeJob(
   onProgress: ProgressCallback,
 ): Promise<AiResult> {
   validateJobId(jobId);
-  if (jobs.has(jobId)) throw new AiError('任务已在运行。');
-  if (jobs.size >= 2) throw new AiError('已有两个 AI 任务在运行，请等待完成或取消任务。');
+  if (jobs.has(jobId)) throw new AiError('That task is already running.');
+  if (jobs.size >= 2) throw new AiError('Two AI tasks are already running. Wait, or cancel one.');
   const controller = new AbortController();
   jobs.set(jobId, { controller, owner });
   const timer = setTimeout(() => controller.abort(), JOB_TIMEOUT_MS);
@@ -88,42 +88,42 @@ function cancelJob(jobId: string, owner?: object): void {
 async function sendToYoutube(
   request: Extract<RuntimeRequest, { tabId: number }>,
 ): Promise<unknown> {
-  if (!Number.isInteger(request.tabId) || request.tabId < 0) throw new AiError('视频标签页无效。');
+  if (!Number.isInteger(request.tabId) || request.tabId < 0) throw new AiError('Invalid video tab.');
   let tab: chrome.tabs.Tab;
   try {
     tab = await chrome.tabs.get(request.tabId);
   } catch {
-    throw new AiError('视频标签页已关闭，请重新打开。');
+    throw new AiError('The video tab was closed. Open it again.');
   }
-  if (!isYoutubeUrl(tab.url)) throw new AiError('请在 YouTube 视频页使用此功能。');
+  if (!isYoutubeUrl(tab.url)) throw new AiError('Use this on a YouTube video page.');
   if (request.type === 'player:command') {
     const command = request.command;
-    if (!command || typeof command.action !== 'string') throw new AiError('播放操作无效。');
+    if (!command || typeof command.action !== 'string') throw new AiError('Invalid player command.');
     if (
       command.action === 'seek' &&
       (!Number.isFinite(command.time) || command.time < 0 || command.time > 604800)
     )
-      throw new AiError('播放时间无效。');
+      throw new AiError('Invalid playback time.');
     if (
       command.action === 'speed' &&
       ![0.25, 0.5, 0.75, 1, 1.25, 1.5, 1.75, 2, 2.5, 3, 4].includes(command.speed)
     )
-      throw new AiError('播放速度无效。');
+      throw new AiError('Invalid playback speed.');
     if (
       command.action === 'overlay' &&
       (typeof command.original !== 'string' ||
         typeof command.translated !== 'string' ||
         command.original.length + command.translated.length > 30000)
     )
-      throw new AiError('字幕内容过长。');
+      throw new AiError('The subtitle text is too long.');
   }
   let reply: Reply<unknown>;
   try {
     reply = (await chrome.tabs.sendMessage(request.tabId, request)) as Reply<unknown>;
   } catch {
-    throw new AiError('尚未连接视频页面，请刷新 YouTube 页面后重试。');
+    throw new AiError('Not connected to the video page. Refresh YouTube and try again.');
   }
-  if (!reply?.ok) throw new AiError(reply?.error?.slice(0, 500) || '视频页面操作未完成。');
+  if (!reply?.ok) throw new AiError(reply?.error?.slice(0, 500) || 'The video page did not finish that.');
   return reply.data;
 }
 
@@ -145,9 +145,9 @@ function readTranscript(
 
 /** The account's own notes and results. The panel names the item; only the worker holds the session. */
 async function accountItems(key: unknown): Promise<HostedClient> {
-  if (typeof key !== 'string' || !ITEM_KEY.test(key)) throw new AiError('同步内容无效。');
+  if (typeof key !== 'string' || !ITEM_KEY.test(key)) throw new AiError('Invalid sync data.');
   const settings = await getPrivateSettings();
-  if (!settings.sessionToken) throw new AiError('请先登录。');
+  if (!settings.sessionToken) throw new AiError('Sign in first.');
   return new HostedClient(settings.serverUrl, settings.sessionToken, {});
 }
 
@@ -159,10 +159,10 @@ async function dispatch(
   if (request.type === 'learning:open') return openLearningFromSender(sender);
   if (request.type === 'tab:id') {
     if (!isYoutubeUrl(sender.url) || sender.tab?.id === undefined)
-      throw new AiError('当前页面不支持此功能。');
+      throw new AiError('This page does not support that.');
     return sender.tab.id;
   }
-  if (!isExtensionSender(sender)) throw new AiError('此操作只允许在扩展面板中执行。');
+  if (!isExtensionSender(sender)) throw new AiError('Only the extension panel can do that.');
   switch (request.type) {
     case 'settings:get':
       return getPublicSettings();
@@ -173,7 +173,7 @@ async function dispatch(
         // Our own checks already say what is wrong, in words. Anything else stays generic, so a
         // validator's raw output can never carry part of a key or an address into the panel.
         if (error instanceof AiError) throw error;
-        throw new AiError('设置保存失败，请检查 API 地址、模型名称、语言和提示词长度。');
+        throw new AiError('Settings were not saved. Check the address, model and language.');
       }
     case 'settings:clearKey':
       return clearKey();
@@ -183,7 +183,7 @@ async function dispatch(
     }
     case 'account:signIn': {
       if (!isConfiguredClientId())
-        throw new AiError('这个构建还没有配置 Google 登录，请先设置 OAuth 客户端 ID。');
+        throw new AiError('This build has no Google sign-in configured. Set the OAuth client id first.');
       const settings = await getPrivateSettings();
       // Ties the token Google returns to this request, so one captured elsewhere is useless.
       const nonce = crypto.randomUUID();
@@ -191,7 +191,7 @@ async function dispatch(
         url: googleAuthUrl(chrome.identity.getRedirectURL(), nonce),
         interactive: true,
       });
-      if (!redirect) throw new AiError('登录已取消。');
+      if (!redirect) throw new AiError('Sign-in cancelled.');
       const idToken = idTokenFromRedirect(redirect);
       const controller = new AbortController();
       const account = await new HostedClient(settings.serverUrl, '', {}).signInWithGoogle(
@@ -206,15 +206,15 @@ async function dispatch(
       return clearSession();
     case 'account:status': {
       const settings = await getPrivateSettings();
-      if (!settings.sessionToken) throw new AiError('尚未登录托管服务。');
+      if (!settings.sessionToken) throw new AiError('Not signed in to the hosted service.');
       const controller = new AbortController();
       return new HostedClient(settings.serverUrl, settings.sessionToken, {}).me(controller.signal);
     }
     case 'library:search': {
       const settings = await getPrivateSettings();
-      if (!settings.sessionToken) throw new AiError('跨视频搜索需要先登录托管服务。');
+      if (!settings.sessionToken) throw new AiError('Library search needs the hosted service; sign in first.');
       const query = typeof request.query === 'string' ? request.query.trim() : '';
-      if (!query) throw new AiError('请输入要搜索的内容。');
+      if (!query) throw new AiError('Enter something to search for.');
       const limit = Math.min(Math.max(1, Math.trunc(request.limit ?? 8)), 20);
       const controller = new AbortController();
       // The session token stays in the worker; the panel only ever sees the passages.
@@ -225,14 +225,14 @@ async function dispatch(
       );
     }
     case 'learning:openVideo':
-      return openLearningForVideo(request.videoId, request.start);
+      return openLearningForVideo(request.videoId, request.start, request.view);
     case 'sync:get':
       return (await accountItems(request.key)).getItem(
         request.key,
         AbortSignal.timeout(SYNC_TIMEOUT_MS),
       );
     case 'sync:put':
-      if (!Number.isSafeInteger(request.updatedAt)) throw new AiError('同步内容无效。');
+      if (!Number.isSafeInteger(request.updatedAt)) throw new AiError('Invalid sync data.');
       return (await accountItems(request.key)).putItem(
         request.key,
         request.value,
@@ -255,7 +255,7 @@ async function dispatch(
     case 'transcript:get':
       return readTranscript(request);
     default:
-      throw new AiError('不支持此操作。');
+      throw new AiError('Not supported.');
   }
 }
 
@@ -343,7 +343,7 @@ chrome.action.onClicked.addListener((tab) => {
       void chrome.action.setBadgeText({ tabId, text: '!' });
       void chrome.action.setTitle({
         tabId,
-        title: '请打开 YouTube 视频，并刷新页面后再次点击旁听。',
+        title: 'Open a YouTube video, refresh it, then tap Sidenote again.',
       });
     });
 });

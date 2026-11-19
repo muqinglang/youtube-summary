@@ -73,10 +73,10 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
   },
   {
     id: 'opencode',
-    label: 'opencode Zen · 按量',
+    label: 'opencode Zen · pay as you go',
     baseUrl: 'https://opencode.ai/zen/v1',
     defaultModel: 'claude-haiku-4-5',
-    note: '按量计费，要先在 opencode 控制台充值；订阅了 Go 的请改选「opencode Go」。',
+    note: 'Pay as you go; top up in the opencode console first. On the Go plan? Choose opencode Go instead.',
     // One key for models from several vendors, OpenAI-compatible on /chat/completions.
     // https://opencode.ai/docs/zen/ — model ids from https://opencode.ai/zen/v1/models
     models: [
@@ -108,12 +108,12 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
   },
   {
     id: 'opencode-go',
-    label: 'opencode Go · 订阅',
+    label: 'opencode Go · plan',
     // Same key as Zen, different endpoint and a different catalogue: a Go subscription spends its
     // monthly allowance here, while the same key on the Zen endpoint draws on a balance it has none of.
     baseUrl: 'https://opencode.ai/zen/go/v1',
     defaultModel: 'glm-5.3-flash',
-    note: '$10/月订阅，与 Zen 同一把 Key、不同模型目录。标「需开启」的要先在 opencode 工作区的 Go 页面开启中国区托管。',
+    note: '$10/month plan: same key as Zen, different models. Models marked “enable first” need China-region hosting turned on in the Go page of your opencode workspace.',
     /**
      * Every one of these answered a real request on 2026-09-20, through the same OpenAI-compatible
      * path and JSON mode this tool uses. Left out of the catalogue at https://opencode.ai/zen/go/v1/models:
@@ -135,9 +135,9 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
       { id: 'minimax-m3', label: 'MiniMax M3', ...GO },
       { id: 'mimo-v2.5-pro', label: 'MiMo V2.5 Pro', ...GO },
       { id: 'longcat-2.0', label: 'LongCat 2.0', ...GO },
-      { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash · 需开启', ...GO },
-      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro · 需开启', ...GO },
-      { id: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash · 需开启', ...GO },
+      { id: 'deepseek-v4.1-flash', label: 'DeepSeek V4.1 Flash · enable first', ...GO },
+      { id: 'deepseek-v4-pro', label: 'DeepSeek V4 Pro · enable first', ...GO },
+      { id: 'deepseek-v4-flash', label: 'DeepSeek V4 Flash · enable first', ...GO },
       // Reachable only through Responses; the chat path answers "not supported for format oa-compat".
       { id: 'grok-4.6', label: 'Grok 4.6', ...GO, protocol: 'responses' },
       // And this one refuses a temperature on top of that.

@@ -74,7 +74,7 @@ export function ensureEmbedIdentity(): Promise<void> {
       )
       .catch(() => {
         embedIdentity = undefined;
-        throw new AiError('学习播放器初始化失败，请重新加载扩展后重试。');
+        throw new AiError('The study player failed to start. Reload the extension and try again.');
       });
   }
   return embedIdentity;
@@ -84,12 +84,15 @@ function sessionKey(videoId: string): string {
   return `learning-session:${videoId}`;
 }
 
-function learningUrl(video: VideoInfo, sourceTabId: number): string {
+type View = 'retell' | undefined;
+
+function learningUrl(video: VideoInfo, sourceTabId: number, view?: View): string {
   const url = new URL(chrome.runtime.getURL('learn.html'));
   url.search = new URLSearchParams({
     tabId: String(sourceTabId),
     videoId: video.id,
     start: String(Math.max(0, video.currentTime)),
+    ...(view ? { view } : {}),
   }).toString();
   return url.href;
 }
@@ -145,7 +148,7 @@ async function within<T>(promise: Promise<T>, ms: number): Promise<T> {
     return await Promise.race([
       promise,
       new Promise<never>((_resolve, reject) => {
-        timer = setTimeout(() => reject(new AiError('视频页面没有响应，请刷新后重试。')), ms);
+        timer = setTimeout(() => reject(new AiError('The video page did not respond. Refresh and try again.')), ms);
       }),
     ]);
   } finally {
@@ -189,10 +192,11 @@ async function openFromSource(
   expectedVideoId: string,
   /** A second asked for, e.g. a note's time; otherwise wherever the YouTube page is. */
   start?: number,
+  view?: View,
 ): Promise<{ tabId: number; reused: boolean }> {
   const source = await getTab(sourceTabId);
   if (youtubeVideoId(source?.pendingUrl ?? source?.url) !== expectedVideoId)
-    throw new AiError('源视频页面已切换或关闭，请在当前视频重新打开旁听。');
+    throw new AiError('The original video page moved or closed. Open Sidenote again from the current video.');
   let response: unknown;
   try {
     response = await within(
@@ -200,7 +204,7 @@ async function openFromSource(
       6000,
     );
   } catch {
-    throw new AiError('尚未连接视频页面，请刷新 YouTube 页面后重试。');
+    throw new AiError('Not connected to the video page. Refresh YouTube and try again.');
   }
   const parsed = z.object({ ok: z.literal(true), data: videoSchema }).safeParse(response);
   if (
@@ -208,13 +212,13 @@ async function openFromSource(
     parsed.data.data.id !== expectedVideoId ||
     youtubeVideoId(parsed.data.data.url) !== expectedVideoId
   )
-    throw new AiError('视频信息尚未就绪或已切换，请稍后重试。');
+    throw new AiError('The video is not ready or has changed. Try again shortly.');
   const video =
     start === undefined ? parsed.data.data : { ...parsed.data.data, currentTime: start };
   await ensureEmbedIdentity();
   const latestSource = await getTab(sourceTabId);
   if (youtubeVideoId(latestSource?.pendingUrl ?? latestSource?.url) !== expectedVideoId)
-    throw new AiError('源视频页面已切换，请重新打开旁听。');
+    throw new AiError('The original video page moved. Open Sidenote again.');
   // A source that cannot pause must not prevent opening the independent learning page.
   await within(
     chrome.tabs.sendMessage(sourceTabId, {
@@ -233,9 +237,11 @@ async function openFromSource(
   const existingSource = await learningPageSource(existing, expectedVideoId);
   if (existing?.id !== undefined && existingSource !== null) {
     const oldSource = await getTab(existingSource);
-    // A page already open is only brought forward, unless a second was asked for: then it reloads there.
+    // A page already open is only brought forward, unless a second or a tab was asked for: then it
+    // reloads there.
     const retainedSession =
       start === undefined &&
+      view === undefined &&
       previous.success &&
       previous.data.sourceTabId === existingSource &&
       previous.data.video.id === expectedVideoId &&
@@ -246,7 +252,9 @@ async function openFromSource(
     try {
       await chrome.tabs.update(
         existing.id,
-        retainedSession ? { active: true } : { url: learningUrl(video, sourceTabId), active: true },
+        retainedSession
+          ? { active: true }
+          : { url: learningUrl(video, sourceTabId, view), active: true },
       );
       return { tabId: existing.id, reused: true };
     } catch {
@@ -256,14 +264,17 @@ async function openFromSource(
   index = await remember(index, { video, sourceTabId });
   let created: chrome.tabs.Tab;
   try {
-    created = await chrome.tabs.create({ url: learningUrl(video, sourceTabId), active: true });
+    created = await chrome.tabs.create({
+      url: learningUrl(video, sourceTabId, view),
+      active: true,
+    });
     if (created.id === undefined) throw new Error('Tab id missing');
   } catch {
     await chrome.storage.session.remove(sessionKey(expectedVideoId));
     await chrome.storage.session.set({
       [INDEX_KEY]: index.filter((item) => item.videoId !== expectedVideoId),
     });
-    throw new AiError('无法打开学习页面，请稍后重试。');
+    throw new AiError('Could not open the study page. Try again later.');
   }
   await remember(index, { video, sourceTabId }, created.id);
   return { tabId: created.id, reused: false };
@@ -273,8 +284,9 @@ function enqueueOpen(
   sourceTabId: number,
   expectedVideoId: string,
   start?: number,
+  view?: View,
 ): Promise<{ tabId: number; reused: boolean }> {
-  const result = opening.then(() => openFromSource(sourceTabId, expectedVideoId, start));
+  const result = opening.then(() => openFromSource(sourceTabId, expectedVideoId, start, view));
   opening = result.then(
     () => undefined,
     () => undefined,
@@ -299,7 +311,7 @@ export function openLearningFromSender(
     sourceTabId < 0 ||
     (sender.frameId !== undefined && sender.frameId !== 0)
   ) {
-    return Promise.reject(new AiError('请从 YouTube 视频页面打开旁听。'));
+    return Promise.reject(new AiError('Open Sidenote from a YouTube video page.'));
   }
   return enqueueOpen(sourceTabId, id);
 }
@@ -307,11 +319,12 @@ export function openLearningFromSender(
 export function openLearningFromTab(
   tab: chrome.tabs.Tab,
   start?: number,
+  view?: View,
 ): Promise<{ tabId: number; reused: boolean }> {
   const id = youtubeVideoId(tab.pendingUrl ?? tab.url);
   if (!id || tab.id === undefined)
-    return Promise.reject(new AiError('请先打开 YouTube 视频页面。'));
-  return enqueueOpen(tab.id, id, start);
+    return Promise.reject(new AiError('Open a YouTube video page first.'));
+  return enqueueOpen(tab.id, id, start, view);
 }
 
 /** Resolves once the tab has finished loading, or after `ms` either way. */
@@ -338,11 +351,14 @@ function loaded(tabId: number, ms: number): Promise<void> {
 export async function openLearningForVideo(
   videoId: unknown,
   start?: unknown,
+  view?: unknown,
 ): Promise<{ tabId: number; reused: boolean }> {
   const parsed = videoIdSchema.safeParse(videoId);
-  if (!parsed.success) throw new AiError('视频地址无效。');
+  if (!parsed.success) throw new AiError('Invalid video address.');
   const at = z.number().finite().min(0).max(604800).optional().safeParse(start);
-  if (!at.success) throw new AiError('时间点无效。');
+  if (!at.success) throw new AiError('Invalid time.');
+  const landing = z.literal('retell').optional().safeParse(view);
+  if (!landing.success) throw new AiError('Invalid place to open.');
   // A tab already showing this video is used as it is; only otherwise is a new one opened.
   const open = await chrome.tabs.query({
     url: ['https://www.youtube.com/watch*', 'https://m.youtube.com/watch*'],
@@ -353,7 +369,7 @@ export async function openLearningForVideo(
       url: `https://www.youtube.com/watch?v=${parsed.data}`,
       active: true,
     }));
-  if (source.id === undefined) throw new AiError('无法打开 YouTube 页面，请稍后重试。');
+  if (source.id === undefined) throw new AiError('Could not open YouTube. Try again later.');
   if (source.status !== 'complete') await loaded(source.id, 20_000);
   let failure: unknown;
   // The content script and the player data arrive a moment after the page reports complete.
@@ -361,20 +377,20 @@ export async function openLearningForVideo(
   for (let attempt = 0; attempt < 15; attempt += 1) {
     try {
       const tab = await getTab(source.id);
-      if (!tab) throw new AiError('YouTube 页面已关闭。');
+      if (!tab) throw new AiError('The YouTube page was closed.');
       const reply = z
         .object({ ok: z.literal(true), data: videoSchema })
         .safeParse(await chrome.tabs.sendMessage(source.id, { type: 'video:get', tabId: source.id }));
       if (!reply.success || !(reply.data.data.duration > 0))
-        throw new AiError('YouTube 页面还在加载视频。');
-      return await openLearningFromTab(tab, at.data);
+        throw new AiError('YouTube is still loading the video.');
+      return await openLearningFromTab(tab, at.data, landing.data);
     } catch (error) {
       failure = error;
-      if (error instanceof AiError && error.message === 'YouTube 页面已关闭。') break;
+      if (error instanceof AiError && error.message === 'The YouTube page was closed.') break;
       await new Promise((resolve) => setTimeout(resolve, 1000));
     }
   }
   throw failure instanceof AiError
     ? failure
-    : new AiError('YouTube 页面没有响应，请在该页面点「旁听 AI」打开。');
+    : new AiError('YouTube did not respond. Open it from Sidenote AI on that page.');
 }

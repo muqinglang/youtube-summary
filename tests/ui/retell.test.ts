@@ -1,6 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { claimLocalCopy } from '../../src/ui/notes';
-import { addAttempt, readAttempts, syncAttempts, type RetellAttempt } from '../../src/ui/retell';
+import {
+  addAttempt,
+  readAllAttempts,
+  readAttempts,
+  syncAttempts,
+  syncRetellIndex,
+  type RetellAttempt,
+} from '../../src/ui/retell';
 
 const VIDEO = 'AAAAAAAAAAA';
 const attempt = (id: string, createdAt: number): RetellAttempt => ({
@@ -87,6 +94,21 @@ describe('retelling attempts', () => {
     const cloud = { get: vi.fn().mockRejectedValue(new Error('offline')), put: vi.fn() };
     expect((await syncAttempts(VIDEO, cloud)).map((item) => item.id)).toEqual(['a']);
     expect(cloud.put).not.toHaveBeenCalled();
+  });
+
+  it('lists every video with retellings, and shares that list with the account', async () => {
+    await addAttempt(VIDEO, 'Title', attempt('a', 1));
+    const remote = { videoId: 'BBBBBBBBBBB', title: 'Elsewhere', count: 2, updatedAt: 9 };
+    const cloud = {
+      get: vi.fn(async () => ({ value: { videos: [remote] }, updatedAt: 1 })),
+      put: vi.fn(async (_key: string, _value: unknown, _at: number) => true),
+    };
+    const known = await syncRetellIndex(cloud);
+    expect(known.map((video) => video.videoId).sort()).toEqual([VIDEO, 'BBBBBBBBBBB']);
+    const sent = cloud.put.mock.calls[0]![1] as { videos: { videoId: string }[] };
+    expect(sent.videos.map((video) => video.videoId)).toContain(VIDEO);
+    // The index is not a video of its own.
+    expect((await readAllAttempts()).map((video) => video.videoId)).toEqual([VIDEO]);
   });
 
   it('is dropped when another account signs in on this machine', async () => {

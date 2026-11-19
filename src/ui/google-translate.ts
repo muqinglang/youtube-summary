@@ -27,8 +27,8 @@ export function resolveTranslationEngine(
 /** A user-opened web fallback for one selected cue, never a substitute for translated subtitles. */
 export function googleTranslateUrl(text: string, language: string): string {
   const target = languageCode(language);
-  if (!target) throw new TranslationError('目标语言无效，请重新选择翻译语言。');
-  if (!text.trim()) throw new TranslationError('请先选择一条有文本的字幕。');
+  if (!target) throw new TranslationError('Unknown target language. Choose it again.');
+  if (!text.trim()) throw new TranslationError('Choose a subtitle line with text first.');
   const url = new URL('https://translate.google.com/');
   url.search = new URLSearchParams({
     sl: 'auto',

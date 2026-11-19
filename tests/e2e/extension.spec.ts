@@ -103,7 +103,7 @@ async function learningState() {
 }
 async function openLearning(videoTitle = VIDEO_TITLE) {
   const opened = context.waitForEvent('page');
-  await source.getByRole('button', { name: '打开旁听学习页面' }).click();
+  await source.getByRole('button', { name: 'Open the Sidenote study page' }).click();
   learning = await opened;
   await learning.waitForURL(/chrome-extension:\/\/[^/]+\/learn\.html\?/);
   panel = learning.frameLocator('#study-panel');
@@ -234,7 +234,7 @@ test.beforeAll(async () => {
     video.pause();
   });
   await openLearning();
-  await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
 });
 test.afterAll(async () => {
   await context?.close();
@@ -261,12 +261,12 @@ test.afterEach(async ({}, testInfo) => {
 
 // eslint-disable-next-line no-empty-pattern
 test('independent learning page: source untouched, embedded playback, real API, translation, Q&A and exports', async ({}, testInfo) => {
-  const launcher = source.getByRole('button', { name: '打开旁听学习页面' });
+  const launcher = source.getByRole('button', { name: 'Open the Sidenote study page' });
   await expect(source.locator('#sidenote-launcher')).toHaveCount(1);
   await expect(
     source.locator('#sidenote-launcher + segmented-like-dislike-button-view-model'),
   ).toHaveCount(1);
-  await expect(launcher).toHaveText(/旁听\s*AI/);
+  await expect(launcher).toHaveText(/Sidenote\s*AI/);
   await expect(launcher).not.toHaveCSS('position', 'fixed');
   await expect(source.locator('iframe')).toHaveCount(0);
   await expect(source.locator('html')).not.toHaveAttribute('data-sidenote-open');
@@ -349,8 +349,8 @@ test('independent learning page: source untouched, embedded playback, real API, 
   await learning.locator('#settings').click();
   await expect(panel.locator('#api-key')).toHaveValue('');
   await panel.locator('#test-connection').click();
-  await expect(panel.locator('#settings-error')).toContainText('连接成功');
-  await panel.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(panel.locator('#settings-error')).toContainText('Connected');
+  await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
   expect(provider.calls.at(-1)).toMatchObject({
     model: 'gpt-4.1-mini',
     authorization: 'Bearer sidenote-test-key',
@@ -370,24 +370,24 @@ test('independent learning page: source untouched, embedded playback, real API, 
   // The mock echoes each cue, so pairing is what matters; the number is only a batch position.
   await expect(learning.locator('#translated')).toContainText('译文');
   await expect(learning.locator('#translated')).toContainText('Check evidence before deciding.');
+  // The list's own mode leaves the caption under the video as it is.
   await panel.locator('#display-mode').selectOption('original');
-  await expect(panel.locator('#display-mode')).toHaveValue('original');
+  await expect(panel.locator('.translation')).toHaveCount(0);
   await expect(learning.locator('#original')).toBeVisible();
-  await expect(learning.locator('#translated')).toBeHidden();
+  await expect(learning.locator('#translated')).toBeVisible();
   await panel.locator('#display-mode').selectOption('translated');
-  await expect(learning.locator('#original')).toBeHidden();
-  await expect(learning.locator('#translated')).toBeVisible();
-  await panel.locator('#display-mode').selectOption('bilingual');
+  await expect(panel.locator('.original')).toHaveCount(0);
   await expect(learning.locator('#original')).toBeVisible();
-  await expect(learning.locator('#translated')).toBeVisible();
+  await panel.locator('#display-mode').selectOption('bilingual');
+  await expect(panel.locator('.translation')).toHaveCount(4);
   // Every subtitle downloads in one file, each original paired with its own translation.
   await panel.locator('#export-open').click();
   await panel.getByRole('radio', { name: 'SRT' }).check();
-  await panel.getByRole('radio', { name: '双语' }).check();
+  await panel.getByRole('radio', { name: 'Bilingual' }).check();
   const subtitleDownloading = learning.waitForEvent('download');
   await panel.locator('#export-subtitles').click();
   const subtitleDownload = await subtitleDownloading;
-  expect(subtitleDownload.suggestedFilename()).toMatch(/字幕\.srt$/);
+  expect(subtitleDownload.suggestedFilename()).toMatch(/subtitles\.srt$/);
   // Text downloads start with a byte-order mark so Windows editors read them as UTF-8.
   const srt = (await readFile(await subtitleDownload.path(), 'utf8')).replace(
     String.fromCharCode(0xfeff),
@@ -441,25 +441,27 @@ test('independent learning page: source untouched, embedded playback, real API, 
     expect(lastPieces[index]!.text).not.toBe(firstPieces[index]!.text);
   }
   await showCaption(shown[0]!, shown[1]!, 0, 1e6);
-  // CC opens a menu; whatever is picked there is what the panel's own 字幕显示 shows.
+  // CC opens a menu that sets the caption under the video; the list on the right keeps both lines.
   const pickCaption = async (label: string) => {
     await learning.locator('#captions-toggle').click();
     await learning.locator('#captions-options .player-menu-option', { hasText: label }).click();
   };
-  await pickCaption('仅原文');
-  await expect(panel.locator('#display-mode')).toHaveValue('original');
-  await pickCaption('仅译文');
-  await expect(panel.locator('#display-mode')).toHaveValue('translated');
-  await pickCaption('不显示');
+  await pickCaption('Original');
+  await expect(learning.locator('#translated')).toBeHidden();
+  await expect(panel.locator('#display-mode')).toHaveValue('bilingual');
+  await expect(panel.locator('.translation').first()).toBeVisible();
+  await pickCaption('Translation');
+  await expect(learning.locator('#original')).toBeHidden();
+  await pickCaption('Off');
   await expect(learning.locator('#captions-toggle')).toHaveAttribute('aria-pressed', 'false');
   await expect(panel.locator('#overlay-enabled')).not.toBeChecked();
   await expect(learning.locator('#subtitles')).toBeHidden();
   await expect(embed.locator('#native-captions')).toBeHidden();
   await panel.locator('#overlay-enabled').check();
   await expect(learning.locator('#captions-toggle')).toHaveAttribute('aria-pressed', 'true');
-  await panel.locator('#display-mode').selectOption('bilingual');
+  await pickCaption('Bilingual');
   await learning.locator('#captions-toggle').click();
-  await expect(learning.locator('#captions-options .is-current')).toHaveText('双语');
+  await expect(learning.locator('#captions-options .is-current')).toHaveText('Bilingual');
   await learning.locator('#captions-toggle').click();
   await expect(learning.locator('#captions-menu')).toBeHidden();
   await expect(learning.locator('#subtitles')).toBeVisible();
@@ -492,7 +494,7 @@ test('independent learning page: source untouched, embedded playback, real API, 
   const retelling = 'The speaker say we should decide fast and skip the evidence.';
   await panel.locator('#retell-text').fill(retelling);
   await panel.locator('#retell-submit').click();
-  await expect(panel.locator('.retell-verdict')).toContainText('部分讲清');
+  await expect(panel.locator('.retell-verdict')).toContainText('Partly clear');
   expect(provider.calls.at(-1)?.data).toMatchObject({ question: '', retelling });
   await expect(panel.locator('.retell-fix')).toContainText('The speaker says');
   await expect(panel.locator('#retell-history li')).toHaveCount(1);
@@ -501,13 +503,55 @@ test('independent learning page: source untouched, embedded playback, real API, 
     .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
     .toBeCloseTo(20, 0);
 
+  // A guided question can be retold on its own, against the video's answer to it.
+  await panel.locator('#tab-guide').click();
+  await panel.locator('#guide-empty [data-generate-guide]').click();
+  // One request gives each question in English with the reader's language under it.
+  await expect(panel.locator('.guide-card')).toHaveCount(2);
+  await expect(panel.locator('.guide-card .guide-text').first()).toContainText('What should you start with?');
+  await expect(panel.locator('.guide-card .guide-native').first()).toHaveText('学习应该从什么开始？');
+  // Shown in English, Chinese or both from the same result, without asking the AI again; open
+  // answers stay open across the switch.
+  const guideCalls = provider.calls.length;
+  await panel.locator('.guide-row').first().click();
+  await panel.locator('[data-guide-language="en"]').click();
+  await expect(panel.locator('.guide-card .guide-native')).toHaveCount(0);
+  await expect(panel.locator('.guide-answer').first()).toHaveText('A clear question.');
+  await panel.locator('[data-guide-language="zh"]').click();
+  await expect(panel.locator('.guide-card .guide-text').first()).toHaveText('学习应该从什么开始？');
+  await expect(panel.locator('.guide-answer').first()).toHaveText('从一个清楚的问题开始。');
+  await panel.locator('[data-guide-language="both"]').click();
+  await expect(panel.locator('.guide-answer').first()).toContainText('A clear question.');
+  await expect(panel.locator('.guide-answer').first()).toContainText('从一个清楚的问题开始。');
+  expect(provider.calls).toHaveLength(guideCalls);
+  await panel.locator('#tab-retell').click();
+  await panel.locator('#retell-target').selectOption('学习应该从什么开始？');
+  await expect(panel.locator('#retell-question')).toContainText('What should you start with?');
+  await panel.locator('#retell-text').fill('You should begin with one clear question first.');
+  await panel.locator('#retell-submit').click();
+  await expect(panel.locator('#retell-history li')).toHaveCount(1);
+  // Reviewed against the video's answer in English, the language being practised.
+  expect(provider.calls.at(-1)?.data).toMatchObject({ question: '学习应该从什么开始？' });
+  await expect(panel.locator('#retell-review')).toContainText('A clear question.');
+
+  // A regenerated guide that no longer asks it still keeps the retelling, to read, not resubmit.
+  await panel.locator('#tab-guide').click();
+  await panel.locator('#guide-refresh').click();
+  await expect(panel.locator('.guide-card')).toHaveCount(1);
+  await panel.locator('#tab-retell').click();
+  await panel.locator('#retell-target').selectOption({ label: 'Earlier questions (1)' });
+  await expect(panel.locator('#retell-text')).toBeHidden();
+  await expect(panel.locator('#retell-history li')).toHaveCount(1);
+  await expect(panel.locator('#retell-review')).toContainText('学习应该从什么开始？');
+  await panel.locator('#retell-target').selectOption('');
+
   // The subtitle PDF is generated by the extension itself and downloads like the other formats.
   await panel.locator('#export-open').click();
   await panel.getByRole('radio', { name: 'PDF' }).check();
   const pdfDownloading = learning.waitForEvent('download');
   await panel.locator('#export-subtitles').click();
   const pdfDownload = await pdfDownloading;
-  expect(pdfDownload.suggestedFilename()).toMatch(/字幕\.pdf$/);
+  expect(pdfDownload.suggestedFilename()).toMatch(/subtitles\.pdf$/);
   const pdfPath = testInfo.outputPath('export.pdf');
   await pdfDownload.saveAs(pdfPath);
   const pdfBytes = await readFile(pdfPath);
@@ -582,7 +626,7 @@ test('provider and model dropdowns use fixed official endpoints and matching nat
       fullPage: true,
     });
     await panel.locator('#test-connection').click();
-    await expect(panel.locator('#settings-error')).toContainText('连接成功');
+    await expect(panel.locator('#settings-error')).toContainText('Connected');
     const call = provider.calls.at(-1);
     expect(call).toMatchObject({ endpoint: preset.endpoint, model: preset.model });
     if (preset.id === 'anthropic') {
@@ -616,7 +660,7 @@ test('provider and model dropdowns use fixed official endpoints and matching nat
           : { max_tokens: 6000, thinking: { type: 'disabled' } },
       );
     }
-    await panel.getByRole('button', { name: '关闭设置', exact: true }).click();
+    await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
   }
   expect(browserErrors).toEqual([]);
 });
@@ -636,16 +680,16 @@ test('a delayed connection test cannot repeat or label a newly selected provider
   await panel.locator('#provider').selectOption('deepseek');
   provider.releaseHeld();
   await expect.poll(() => provider.held.size).toBe(0);
-  await expect(panel.locator('#test-connection')).toHaveText('保存后测试此模型');
+  await expect(panel.locator('#test-connection')).toHaveText('Save, then test this model');
   await expect(panel.locator('#test-connection')).toBeDisabled();
   await expect(panel.locator('#settings-error')).toBeHidden();
   expect(provider.calls).toHaveLength(beforeCalls + 1);
   provider.setMode('normal');
-  await panel.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
   await learning.locator('#settings').click();
   await expect(panel.locator('#provider')).toHaveValue('openai');
   await expect(panel.locator('#test-connection')).toBeEnabled();
-  await panel.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
   expect(browserErrors).toEqual([]);
 });
 
@@ -654,7 +698,7 @@ test('API errors and cancellation recover; imported captions remain honest; clos
   provider.setMode('unauthorized');
   await panel.locator('#question').fill('错误恢复测试：这段视频的证据是什么？');
   await panel.locator('#ask-btn').click();
-  await expect(panel.locator('#notice')).toContainText('AI 服务拒绝访问');
+  await expect(panel.locator('#notice')).toContainText('The AI refused access');
   await expect(panel.locator('#ask-btn')).toBeEnabled();
   // A failed question leaves no half-finished reply, and goes back into the box to retry.
   await expect(panel.locator('.answer.is-pending')).toHaveCount(0);
@@ -684,7 +728,7 @@ test('API errors and cancellation recover; imported captions remain honest; clos
   });
   await expect(panel.locator('#settings-dialog')).not.toBeVisible();
   expect(provider.held.size).toBe(1);
-  await panel.getByRole('button', { name: '停止回答' }).click();
+  await panel.getByRole('button', { name: 'Stop' }).click();
   await expect(panel.locator('.answer.is-pending')).toHaveCount(0);
   await expect(panel.locator('#question')).toHaveValue('取消测试：请提供更多解释。');
   await expect(panel.locator('#ask-btn')).toBeEnabled();
@@ -697,7 +741,7 @@ test('API errors and cancellation recover; imported captions remain honest; clos
     mimeType: 'text/plain',
     buffer: Buffer.from(IMPORTED_SRT),
   });
-  await expect(panel.locator('#source-state')).toHaveText('已导入字幕');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles imported');
   await expect(panel.locator('.cue')).toHaveCount(2);
   // Imported subtitles export straight away.
   await panel.locator('#export-open').click();
@@ -705,13 +749,13 @@ test('API errors and cancellation recover; imported captions remain honest; clos
   await learning.close();
   await expect(source.locator('iframe')).toHaveCount(0);
   await expect(source.locator('html')).not.toHaveAttribute('data-sidenote-open');
-  await expect(source.getByRole('button', { name: '打开旁听学习页面' })).toBeVisible();
+  await expect(source.getByRole('button', { name: 'Open the Sidenote study page' })).toBeVisible();
   expect(browserErrors).toEqual([]);
 });
 
 test('source SPA changes cannot replace the learning video; closing the learning tab cancels its active API task', async () => {
   await openLearning();
-  await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
   await expect(panel.locator('.cue')).toHaveCount(4);
   provider.setMode('hold');
   await panel.locator('#tab-chat').click();
@@ -776,7 +820,7 @@ test('source SPA changes cannot replace the learning video; closing the learning
   await expect(panel.locator('#video-title')).toHaveText(VIDEO_TITLE);
   await expect(learning.locator('#lesson-title')).toHaveText(VIDEO_TITLE);
   expect(provider.held.size).toBe(1);
-  await panel.getByRole('button', { name: '停止回答' }).click();
+  await panel.getByRole('button', { name: 'Stop' }).click();
   await expect.poll(() => provider.held.size).toBe(0);
   await panel.locator('#tab-transcript').click();
   await openSubtitleSettings();
@@ -803,7 +847,7 @@ test('empty timedtext and delayed tracks recover through the native modern trans
   source = await context.newPage();
   await source.goto('https://www.youtube.com/watch?v=' + FALLBACK_ID);
   await openLearning(FALLBACK_TITLE);
-  await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
   await expect(panel.locator('.cue')).toHaveCount(4);
   await expect(source.locator('#native-transcript')).toHaveAttribute(
     'visibility',
@@ -849,8 +893,8 @@ test('choosing AI without a configured key opens settings and sends nothing', as
   // The panel's own header is hidden inside the learning page; its toolbar owns the entry.
   await learning.locator('#settings').click();
   await panel.locator('#clear-key').click();
-  await expect(panel.locator('#key-status')).toContainText('密钥已清除');
-  await panel.getByRole('button', { name: '关闭设置', exact: true }).click();
+  await expect(panel.locator('#key-status')).toContainText('Key cleared');
+  await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
   await expect(panel.locator('#settings-dialog')).not.toBeVisible();
 
   await openSubtitleSettings();
@@ -863,7 +907,7 @@ test('choosing AI without a configured key opens settings and sends nothing', as
   // provider that cannot answer.
   await panel.locator('#engine-ai').click();
   await expect(panel.locator('#settings-dialog')).toBeVisible();
-  await expect(panel.locator('#notice')).toContainText('Key');
+  await expect(panel.locator('#notice')).toContainText('a key first');
   await expect(panel.locator('#engine-google')).toHaveAttribute('aria-selected', 'true');
   expect(provider.calls).toHaveLength(beforeCalls);
   expect(browserErrors).toEqual([]);
@@ -880,7 +924,7 @@ test('a starred video shows in the learning center, opens from there, and can be
   const center = await context.newPage();
   await center.goto(new URL('center.html', learning.url()).href);
   await expect(center.locator('.video-card')).toHaveCount(1);
-  await expect(center.locator('.video-title')).toHaveText(VIDEO_TITLE);
+  await expect(center.locator('#favorites .video-title')).toHaveText(VIDEO_TITLE);
   await expect(center.locator('#favorites-badge')).toHaveText('1');
 
   // The YouTube tab for this video is still open, so the center reuses it rather than opening
@@ -899,10 +943,10 @@ test('a starred video shows in the learning center, opens from there, and can be
   await expect(learning.locator('#favorite')).toHaveAttribute('aria-pressed', 'true');
 
   await center.bringToFront();
-  await center.locator('.video-card .text-btn', { hasText: '取消收藏' }).click();
-  await expect(center.locator('.video-card')).toContainText('已取消收藏');
-  await center.locator('.video-card .text-btn', { hasText: '撤销' }).click();
-  await expect(center.locator('.video-card .text-btn')).toHaveText('取消收藏');
+  await center.locator('.video-card .text-btn', { hasText: 'Unstar' }).click();
+  await expect(center.locator('.video-card')).toContainText('Unstarred');
+  await center.locator('.video-card .text-btn', { hasText: 'Undo' }).click();
+  await expect(center.locator('.video-card .text-btn')).toHaveText('Unstar');
   await center.locator('.video-card .text-btn').click();
   await center.reload();
   await expect(center.locator('#favorites-empty')).toBeVisible();
@@ -916,7 +960,7 @@ test('a note survives closing the learning page, and shows under its own video a
   // The test before this one leaves the settings dialog open over the panel; start from a clean page.
   await learning.close();
   await openLearning();
-  await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
   await panel.locator('#tab-transcript').click();
   await panel.locator('#clip-current').click();
   await panel.locator('#tab-notes').click();
@@ -928,33 +972,74 @@ test('a note survives closing the learning page, and shows under its own video a
   // note list was discarded as stale before it ever painted.
   await learning.close();
   await openLearning();
-  await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
   await panel.locator('#tab-notes').click();
   await expect(panel.locator('.clip-card')).toHaveCount(1);
   await expect(panel.locator('.clip-card .clip-text')).toHaveText(kept!.trim());
-  await expect(panel.locator('#notes-count')).toHaveText('1 条');
+  await expect(panel.locator('#notes-count')).toHaveText('1');
   // The retelling from the first test is still there after the page was closed and reopened.
   await panel.locator('#tab-retell').click();
   await expect(panel.locator('#retell-history li')).toHaveCount(1);
-  await expect(panel.locator('.retell-verdict')).toContainText('部分讲清');
+  await expect(panel.locator('.retell-verdict')).toContainText('Partly clear');
 
   // The learning center lists it under its video, finds it by its words, and its time opens the
   // learning page at that second.
   const center = await context.newPage();
   await center.goto(new URL('center.html#notes', learning.url()).href);
-  await expect(center.locator('.note-group')).toHaveCount(1);
-  await expect(center.locator('.note-summary .video-title')).toHaveText(VIDEO_TITLE);
+  await expect(center.locator('#notes .note-group')).toHaveCount(1);
+  await expect(center.locator('#notes .note-summary .video-title')).toHaveText(VIDEO_TITLE);
   await expect(center.locator('#notes-badge')).toHaveText('1');
   await center.locator('#notes-search').fill('no note says this');
   await expect(center.locator('#notes-nomatch')).toBeVisible();
   await center.locator('#notes-search').fill(kept!.trim().split(/\s+/).slice(0, 2).join(' '));
-  await expect(center.locator('.note-group')).toHaveAttribute('open', '');
-  const second = await center.locator('.note-time').getAttribute('data-start');
-  await center.locator('.note-time').click();
+  await expect(center.locator('#notes .note-group')).toHaveAttribute('open', '');
+  const second = await center.locator('#notes .note-time').getAttribute('data-start');
+  await center.locator('#notes .note-time').click();
   await expect.poll(() => learning.url()).toContain(`start=${second}`);
+
+  // The retelling is listed there too, found by what was written, and opens the page on 复述.
+  await center.locator('a[href="#retell"]').click();
+  await expect(center.locator('#retell .note-group')).toHaveCount(1);
+  await expect(center.locator('#retell-badge')).toHaveText('2');
+  await center.locator('#retell-search').fill('no retelling says this');
+  await expect(center.locator('#retell-nomatch')).toBeVisible();
+  await center.locator('#retell-search').fill('skip the evidence');
+  await expect(center.locator('#retell .note-group')).toHaveAttribute('open', '');
+  await expect(center.locator('#retell .verdict')).toHaveText('Partly clear');
+  // The whole review is there, not only its first line; one page holds it all.
+  await expect(center.locator('#retell .retell-review')).toContainText('The speaker says');
+  await expect(center.locator('#retell .retell-review')).toContainText(
+    'The speaker says we should check the evidence before we decide.',
+  );
+  await expect(center.locator('#retell-pager')).toBeHidden();
+  // Thirty starred videos come a page at a time, and searching starts again from the first page.
+  await center.evaluate(() =>
+    chrome.storage.local.set({
+      'favorites:list': Array.from({ length: 30 }, (_, index) => ({
+        videoId: `fav${String(index).padStart(8, '0')}`,
+        title: `Starred ${index}`,
+        author: 'Test',
+        savedAt: 1000 - index,
+        updatedAt: 1000 - index,
+        saved: true,
+      })),
+    }),
+  );
+  await center.locator('a[href="#favorites"]').click();
+  await expect(center.locator('#favorites-pager')).toContainText('1 / 2');
+  await expect(center.locator('#favorites .video-card')).toHaveCount(24);
+  await center.locator('#favorites-pager button', { hasText: 'Next' }).click();
+  await expect(center.locator('#favorites .video-card')).toHaveCount(6);
+  await center.locator('#favorites-search').fill('Starred 2');
+  await expect(center.locator('#favorites-pager')).toBeHidden();
+  await center.locator('#favorites-search').fill('');
+  await center.locator('a[href="#retell"]').click();
+  await center.locator('.retell-open').click();
+  await expect.poll(() => learning.url()).toContain('view=retell');
+  await expect(panel.locator('#tab-retell')).toHaveAttribute('aria-selected', 'true');
   await center.close();
   await learning.bringToFront();
-  await expect(panel.locator('#source-state')).toHaveText('已读取字幕');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
   await panel.locator('#tab-notes').click();
 
   await panel.locator('#notes-clear').click();

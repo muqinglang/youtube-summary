@@ -188,7 +188,7 @@ describe('built-in provider protocols', () => {
         fetch: fetcher,
         permissionCheck,
       });
-      await expect(client.json('JSON', {}, schema, signal())).rejects.toThrow('提供商');
+      await expect(client.json('JSON', {}, schema, signal())).rejects.toThrow('provider');
       expect(fetcher).not.toHaveBeenCalled();
       expect(permissionCheck).not.toHaveBeenCalled();
     },
@@ -280,7 +280,7 @@ describe('built-in provider protocols', () => {
     expect(fetcher).toHaveBeenCalledTimes(2);
     fetcher.mockResolvedValueOnce(new Response('private-claude-key refused', { status: 401 }));
     const error = await client.json('JSON', {}, schema, signal()).catch((error: unknown) => error);
-    expect(safeError(error)).toContain('拒绝访问');
+    expect(safeError(error)).toContain('refused access');
     expect(safeError(error)).not.toContain('private-claude-key');
   });
 

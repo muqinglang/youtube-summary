@@ -153,13 +153,41 @@ describe('lenient model output schemas', () => {
   it('keeps a guided question whose answer came back empty', () => {
     // An unanswered question is still worth showing; the UI explains the gap.
     const guide = guideSchema.parse({
-      questions: [{ question: '作者如何定义清晰思考？', start: '1:30', answer: '' }],
+      questions: [
+        { question: '作者如何定义清晰思考？', start: '1:30', answer: '', questionEn: 'How is clear thinking defined?' },
+      ],
     });
     expect(guide.questions[0]).toEqual({
       question: '作者如何定义清晰思考？',
       start: 90,
       answer: '',
+      questionEn: 'How is clear thinking defined?',
     });
+  });
+
+  it('names the question that came back without its English, so the model can fill it in', () => {
+    const result = guideSchema.safeParse({
+      questions: [
+        { question: '一？', start: 0, answer: '一。', questionEn: 'One?', answerEn: 'One.' },
+        { question: '二？', start: 0, answer: '二。' },
+      ],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((issue) => issue.path.join('.'))).toEqual([
+      'questions.1.questionEn',
+      'questions.1.answerEn',
+    ]);
+  });
+
+  it('refuses English fields written in the reader\u2019s language instead', () => {
+    const result = guideSchema.safeParse({
+      questions: [
+        { question: '一？', start: 0, answer: '一。', questionEn: '这是什么？', answerEn: 'It is 张三’s idea.' },
+      ],
+    });
+    expect(result.success).toBe(false);
+    expect(result.error!.issues.map((issue) => issue.path.join('.'))).toEqual(['questions.0.questionEn']);
+    expect(result.error!.issues[0]!.message).toContain('English');
   });
 
   it('accepts a fragment that introduces no terms, and labels an unknown kind', () => {

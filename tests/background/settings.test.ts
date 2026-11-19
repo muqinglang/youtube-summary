@@ -101,7 +101,7 @@ describe('private settings', () => {
           translationEngine: translationEngine as Settings['translationEngine'],
           targetLanguage: 'Never saved',
         }),
-      ).rejects.toThrow('翻译方式');
+      ).rejects.toThrow('translation engine');
       expect(local.data).toEqual(before);
       expect(await getPublicSettings()).toMatchObject({
         translationEngine: 'google',
@@ -339,8 +339,8 @@ describe('private settings', () => {
   it('names the real reason a save failed, so a stale worker is not a mystery', async () => {
     await expect(
       saveSettings({ provider: 'a-provider-from-a-newer-build' } as never),
-    ).rejects.toThrow('刷新扩展');
-    await expect(saveSettings({ targetLanguage: '' })).rejects.toThrow('设置格式不正确');
+    ).rejects.toThrow('Reload it');
+    await expect(saveSettings({ targetLanguage: '' })).rejects.toThrow('Settings are malformed');
   });
 
   it('rejects a wrong provider model or endpoint before altering settings or credentials', async () => {
@@ -348,14 +348,14 @@ describe('private settings', () => {
     const before = structuredClone([local.data, session.data]);
     await expect(
       saveSettings({ provider: 'openai', model: 'deepseek-v4-flash', apiKey: 'never-saved' }),
-    ).rejects.toThrow('模型');
+    ).rejects.toThrow('model');
     await expect(
       saveSettings({
         provider: 'anthropic',
         baseUrl: 'https://attacker.example/v1',
         apiKey: 'never-saved',
       }),
-    ).rejects.toThrow('固定');
+    ).rejects.toThrow('fixed address');
     expect([local.data, session.data]).toEqual(before);
   });
 

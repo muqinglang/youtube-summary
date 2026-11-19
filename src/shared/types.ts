@@ -147,9 +147,13 @@ export interface Explanation {
 
 /** A question to hold in mind before watching, plus where the video answers it. */
 export interface GuideQuestion {
+  /** In the reader's language. Also what a retelling of this question is filed under. */
   question: string;
   start: number;
   answer: string;
+  /** The same question and answer in English, for practising on. Absent on older guides. */
+  questionEn?: string;
+  answerEn?: string;
 }
 export interface Guide {
   questions: GuideQuestion[];
@@ -333,7 +337,13 @@ export interface AccountSummary {
 
 export type RuntimeRequest =
   | { type: 'learning:open' }
-  | { type: 'learning:openVideo'; videoId: string; start?: number }
+  | {
+      type: 'learning:openVideo';
+      videoId: string;
+      start?: number;
+      /** The panel tab to land on, for a link straight to a video's retellings. */
+      view?: 'retell';
+    }
   | { type: 'tab:id' }
   | { type: 'settings:get' }
   | { type: 'settings:save'; settings: Partial<Settings> }

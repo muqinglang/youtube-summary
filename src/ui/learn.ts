@@ -30,10 +30,10 @@ const words = new Intl.Segmenter(undefined, { granularity: 'word' });
 
 /** What the CC menu offers. Picked from a list rather than cycled: four states is too many to step through. */
 const CAPTION_MODES = [
-  { value: 'bilingual', label: '双语' },
-  { value: 'original', label: '仅原文' },
-  { value: 'translated', label: '仅译文' },
-  { value: 'off', label: '不显示' },
+  { value: 'bilingual', label: 'Bilingual' },
+  { value: 'original', label: 'Original' },
+  { value: 'translated', label: 'Translation' },
+  { value: 'off', label: 'Off' },
 ] as const;
 const SPEEDS = [0.25, 0.75, 1, 1.25, 1.5, 2] as const;
 
@@ -91,7 +91,7 @@ function applyPreferences(next: LearningPreferences) {
   const showing = next.overlayEnabled ? next.displayMode : 'off';
   const label = CAPTION_MODES.find((mode) => mode.value === showing) ?? CAPTION_MODES[0];
   $('#captions-toggle').setAttribute('aria-pressed', String(next.overlayEnabled));
-  $('#captions-toggle').title = `字幕：${label.label}`;
+  $('#captions-toggle').title = `Captions: ${label.label}`;
   markMenu('#captions-options', showing);
   if (next.overlayEnabled && previous?.overlayEnabled === false)
     player.setExternalCaptions(true, true);
@@ -179,7 +179,7 @@ function paintCaption() {
 function mergeMetadata(next: VideoInfo) {
   if (next.id !== videoId) return;
   video = { ...next, currentTime: video?.currentTime ?? start, paused: video?.paused ?? true };
-  document.title = `${video.title} · 旁听`;
+  document.title = `${video.title} · Sidenote`;
   $('#lesson-title').textContent = video.title;
   $('#lesson-title').title = video.title;
   $('#lesson-author').textContent = video.author || 'YouTube';
@@ -205,7 +205,7 @@ async function request(request: RuntimeRequest): Promise<unknown> {
     try {
       const transcript = await send<Transcript>({ ...request, tabId: sourceTabId, videoId });
       if (transcript.videoId !== videoId)
-        throw new Error('原标签页已切换到其他视频，请返回当前视频后重新读取。');
+        throw new Error('The original tab moved to another video. Go back to this one and reload.');
       if (requestId === transcriptRequestId) {
         savedTranscript = { trackId: request.trackId, transcript };
         if (JSON.stringify(transcript).length < 1_500_000) {
@@ -222,7 +222,7 @@ async function request(request: RuntimeRequest): Promise<unknown> {
       throw cause;
     }
   }
-  if (request.type !== 'player:command') throw new Error('学习页面不支持此操作。');
+  if (request.type !== 'player:command') throw new Error('The study page does not support this.');
   const command = request.command;
   if (command.action === 'seek') {
     player.seek(command.time);
@@ -253,7 +253,7 @@ async function request(request: RuntimeRequest): Promise<unknown> {
 function paintFavorite(saved: boolean) {
   const button = $('#favorite');
   button.setAttribute('aria-pressed', String(saved));
-  const label = saved ? '已收藏，点击取消' : '收藏这个视频';
+  const label = saved ? 'Starred. Tap to unstar' : 'Star this video';
   button.title = label;
   button.setAttribute('aria-label', label);
 }
@@ -297,11 +297,11 @@ function panelAction(action: string, value?: string | boolean) {
 
 async function initialize() {
   if (!/^[\w-]{11}$/.test(videoId) || !Number.isInteger(sourceTabId) || sourceTabId < 0)
-    throw new Error('学习链接无效，请在 YouTube 视频页面点击「旁听 AI」重新打开。');
+    throw new Error('This study link is invalid. Open it again from Sidenote AI on the YouTube video.');
   $<HTMLAnchorElement>('#source-link').href = `https://www.youtube.com/watch?v=${videoId}`;
   video = {
     id: videoId,
-    title: 'YouTube 视频',
+    title: 'YouTube video',
     author: '',
     url: `https://www.youtube.com/watch?v=${videoId}`,
     duration: 0,
@@ -349,7 +349,9 @@ async function initialize() {
   // Width decides where a long cue is cut, and it can change while paused, when no playback update
   // would come along to cut it again.
   new ResizeObserver(paintCaption).observe($('#subtitles'));
-  panel.src = chrome.runtime.getURL(`panel.html?workspace=1&tabId=${sourceTabId}`);
+  panel.src = chrome.runtime.getURL(
+    `panel.html?workspace=1&tabId=${sourceTabId}${params.get('view') === 'retell' ? '&view=retell' : ''}`,
+  );
   sourcePoll = window.setInterval(() => {
     void refreshMetadata();
   }, 5000);
@@ -448,7 +450,7 @@ async function initialize() {
   on('#focus-toggle', () => {
     const focused = document.body.classList.toggle('focus-mode');
     $('#focus-toggle').setAttribute('aria-pressed', String(focused));
-    $('#focus-toggle').title = focused ? '恢复面板与字幕条' : '放大画面：暂时收起右侧面板与字幕条';
+    $('#focus-toggle').title = focused ? 'Show the panel and subtitle bar again' : 'Focus: hide the side panel and subtitle bar for now';
   });
   on('#fullscreen', () =>
     document.fullscreenElement
@@ -468,5 +470,5 @@ window.addEventListener('pagehide', () => {
 });
 void initialize().catch((cause: unknown) => {
   error(errorMessage(cause));
-  $('#lesson-title').textContent = '学习页面暂时无法打开';
+  $('#lesson-title').textContent = 'The study page could not open';
 });

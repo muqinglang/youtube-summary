@@ -40,7 +40,7 @@ describe('subtitle export', () => {
       { start: 90.5, end: 95, lines: ['Use *this* [link].', '- 译文'] },
     ]);
     expect(markdown).toContain('# 深度学习与思考');
-    expect(markdown).toContain('来源：[YouTube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)');
+    expect(markdown).toContain('Source: [YouTube](https://www.youtube.com/watch?v=dQw4w9WgXcQ)');
     expect(markdown).toContain(
       '**[1:30](https://www.youtube.com/watch?v=dQw4w9WgXcQ&t=90s)** Use \\*this\\* \\[link\\].  \n\\- 译文',
     );
@@ -57,6 +57,6 @@ describe('subtitle export', () => {
 
   it('never turns a javascript URL into a source link', () => {
     const markdown = buildSubtitleMarkdown({ ...video, id: '', url: 'javascript:alert(1)' }, []);
-    expect(markdown).toContain('无有效视频链接');
+    expect(markdown).toContain('no valid video link');
   });
 });

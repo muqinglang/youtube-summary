@@ -1,6 +1,6 @@
 export function element<T extends HTMLElement = HTMLElement>(selector: string): T {
   const result = document.querySelector<T>(selector);
-  if (!result) throw new Error(`缺少界面元素：${selector}`);
+  if (!result) throw new Error(`Missing page element: ${selector}`);
   return result;
 }
 
@@ -31,7 +31,7 @@ export function downloadFile(name: string, data: string | Uint8Array, mime: stri
   window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
 }
 
-const GENERIC_FAILURE = '操作失败，请重试。';
+const GENERIC_FAILURE = 'Something went wrong. Try again.';
 
 /**
  * `instanceof Error` is per-realm. The panel runs in an iframe inside the learning page, and that

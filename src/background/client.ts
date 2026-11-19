@@ -96,39 +96,39 @@ function schemaHint(error: z.ZodError): string {
 function responseContent(raw: unknown, protocol: ModelProtocol): string {
   if (protocol === 'responses') {
     const parsed = responsesEnvelope.safeParse(raw);
-    if (!parsed.success) throw new AiError('AI 服务返回了无效的 Responses 响应。');
+    if (!parsed.success) throw new AiError('The AI returned an invalid Responses reply.');
     if (parsed.data.incomplete_details?.reason.includes('max_output_tokens'))
-      throw new RepairableError('AI 输出被截断，请重试。', TRUNCATED_HINT);
+      throw new RepairableError('The AI output was cut off. Try again.', TRUNCATED_HINT);
     const blocks = parsed.data.output.flatMap((item) => item.content ?? []);
     if (blocks.some((block) => block.type === 'refusal'))
-      throw new AiError('AI 未完成此请求，请调整问题后重试。');
+      throw new AiError('The AI did not finish. Rephrase and try again.');
     // Reasoning items carry no text of their own, so an empty answer is a real failure.
     const text = blocks
       .filter((block) => block.type === 'output_text')
       .map((block) => block.text ?? '')
       .join('');
-    if (!text) throw new AiError('AI 服务返回了空文本。');
+    if (!text) throw new AiError('The AI returned empty text.');
     return text;
   }
   if (protocol === 'messages') {
     const parsed = anthropicEnvelope.safeParse(raw);
-    if (!parsed.success) throw new AiError('Claude 服务返回了无效的 Messages 响应。');
+    if (!parsed.success) throw new AiError('Claude returned an invalid Messages reply.');
     if (parsed.data.stop_reason === 'max_tokens')
-      throw new RepairableError('AI 输出被截断，请重试。', TRUNCATED_HINT);
+      throw new RepairableError('The AI output was cut off. Try again.', TRUNCATED_HINT);
     if (parsed.data.stop_reason === 'refusal' || parsed.data.stop_details?.type === 'refusal')
-      throw new AiError('Claude 未完成此请求，请调整问题后重试。');
+      throw new AiError('Claude did not finish. Rephrase and try again.');
     if (!['end_turn', 'stop_sequence'].includes(parsed.data.stop_reason ?? ''))
-      throw new AiError('Claude 尚未返回完整结果，未保存本次输出，请重试。');
+      throw new AiError('Claude did not return a complete result, so nothing was saved. Try again.');
     const blocks = parsed.data.content.filter((block) => block.type === 'text');
     if (!blocks.length || blocks.some((block) => !block.text))
-      throw new AiError('Claude 服务返回了空文本。');
+      throw new AiError('Claude returned empty text.');
     return blocks.map((block) => block.text).join('');
   }
   const parsed = envelope.safeParse(raw);
-  if (!parsed.success) throw new AiError('AI 服务返回了无效的 Chat Completions 响应。');
+  if (!parsed.success) throw new AiError('The AI returned an invalid Chat Completions reply.');
   const choice = parsed.data.choices[0]!;
   if (choice.finish_reason === 'length')
-    throw new RepairableError('AI 输出被截断，请重试。', TRUNCATED_HINT);
+    throw new RepairableError('The AI output was cut off. Try again.', TRUNCATED_HINT);
   return choice.message.content;
 }
 
@@ -144,7 +144,7 @@ function connectionReason(error: unknown): string {
     if (cause.message) reasons.push(cause.message);
     cause = (cause as { cause?: unknown }).cause;
   }
-  return reasons.join(' · ').slice(0, 160) || '未知错误';
+  return reasons.join(' · ').slice(0, 160) || 'unknown error';
 }
 
 /**
@@ -170,8 +170,8 @@ export function providerMessage(body: string, apiKey: string): string {
 
 export function safeError(error: unknown): string {
   if (error instanceof AiError) return error.message;
-  if (error instanceof DOMException && error.name === 'AbortError') return '任务已取消。';
-  return '操作未完成，请检查设置或稍后重试。';
+  if (error instanceof DOMException && error.name === 'AbortError') return 'Task cancelled.';
+  return 'That did not finish. Check your settings or try again later.';
 }
 
 export function assertNotAborted(signal: AbortSignal): void {
@@ -195,9 +195,9 @@ async function delay(ms: number, signal: AbortSignal): Promise<void> {
 
 async function readBounded(response: Response): Promise<string> {
   if (Number(response.headers.get('content-length')) > MAX_RESPONSE_BYTES) {
-    throw new AiError('AI 响应过大，请缩短提示词或减少输出长度。');
+    throw new AiError('The AI reply is too large. Ask for less.');
   }
-  if (!response.body) throw new AiError('AI 服务返回了空响应。');
+  if (!response.body) throw new AiError('The AI returned an empty reply.');
   const reader = response.body.getReader();
   const decoder = new TextDecoder();
   let size = 0;
@@ -207,7 +207,7 @@ async function readBounded(response: Response): Promise<string> {
       const { done, value } = await reader.read();
       if (done) return output + decoder.decode();
       size += value.byteLength;
-      if (size > MAX_RESPONSE_BYTES) throw new AiError('AI 响应过大，请减少输出长度。');
+      if (size > MAX_RESPONSE_BYTES) throw new AiError('The AI reply is too large. Ask for less.');
       output += decoder.decode(value, { stream: true });
     }
   } finally {
@@ -274,16 +274,16 @@ export class AiClient {
   ): Promise<T> {
     assertNotAborted(signal);
     if (!this.settings.apiKey || !this.settings.model.trim())
-      throw new AiError('请先设置 API Key 和模型名称。');
+      throw new AiError('Set an API key and model first.');
     const baseUrl = validateBaseUrl(this.settings.baseUrl);
     const provider = getProvider(this.settings.provider);
     if (!provider && this.settings.provider !== 'custom')
-      throw new AiError('AI 提供商无效，请重新选择。');
+      throw new AiError('Unknown AI provider. Choose it again.');
     const model = provider?.models.find((item) => item.id === this.settings.model);
     if (provider && (provider.baseUrl !== baseUrl || !model))
-      throw new AiError('AI 提供商、模型或接口地址不匹配，请重新选择提供商和模型。');
+      throw new AiError('The provider, model and address do not match. Choose the provider and model again.');
     if (!(await this.permissionCheck(getOriginPattern(baseUrl)))) {
-      throw new AiError('尚未授权访问此 API 服务，请在设置中重新保存并允许访问。');
+      throw new AiError('Access to this API is not granted. Save settings again and allow access.');
     }
     // A protocol belongs to the model, not to the service hosting it: one gateway serves Chat
     // Completions and Responses models side by side under the same key and base URL.
@@ -311,7 +311,7 @@ export class AiClient {
     let timeoutRetries = 0;
     let timeoutMs = options.timeoutMs ?? this.timeoutMs;
     let hint = '';
-    let last: AiError = new AiError('AI 服务暂时不可用，请稍后重试。');
+    let last: AiError = new AiError('The AI service is unavailable. Try again later.');
     for (let round = 0; round < MAX_ROUNDS; round += 1) {
       assertNotAborted(signal);
       const jsonSystem = `${system}\nReturn exactly one complete JSON object, without markdown fences.${
@@ -412,25 +412,25 @@ export class AiClient {
       });
       if (!response.ok) {
         const said = providerMessage(await readBounded(response).catch(() => ''), this.settings.apiKey);
-        const because = said ? `服务商说明：${said}` : '';
+        const because = said ? ` Provider says: ${said}` : '';
         if (response.status === 429 || response.status >= 500) {
           return {
             kind: 'http',
             error: new AiError(
               (response.status === 429
-                ? 'AI 服务限流或额度不足，请稍后重试并检查账户额度。'
-                : `AI 服务请求失败（HTTP ${response.status}），请检查模型及接口兼容性。`) + because,
+                ? 'The AI is rate-limiting or out of credit. Try later and check your balance.'
+                : `The AI request failed (HTTP ${response.status}). Check the model and API compatibility.`) + because,
             ),
           };
         }
         if (response.status === 401 || response.status === 403)
           throw new AiError(
             said
-              ? `AI 服务拒绝访问。${because}`
-              : 'AI 服务拒绝访问，请检查 API Key、模型权限和账户状态。',
+              ? `The AI refused access.${because}`
+              : 'The AI refused access. Check the API key, model access and account.',
           );
         throw new AiError(
-          `AI 服务请求失败（HTTP ${response.status}），请检查模型及接口兼容性。${because}`,
+          `The AI request failed (HTTP ${response.status}). Check the model and API compatibility.${because}`,
         );
       }
       const responseText = await readBounded(response);
@@ -438,7 +438,7 @@ export class AiClient {
       try {
         raw = JSON.parse(responseText);
       } catch {
-        throw new RepairableError('AI 服务返回了无效 JSON。', INVALID_JSON_HINT);
+        throw new RepairableError('The AI returned invalid JSON.', INVALID_JSON_HINT);
       }
       const content = responseContent(raw, protocol)
         .trim()
@@ -448,13 +448,13 @@ export class AiClient {
       try {
         value = JSON.parse(content);
       } catch {
-        throw new RepairableError('AI 返回的内容不是完整 JSON，请重试。', INVALID_JSON_HINT);
+        throw new RepairableError('The AI reply was not complete JSON. Try again.', INVALID_JSON_HINT);
       }
       const result = schema.safeParse(value);
       if (!result.success) {
         const paths = schemaPaths(result.error);
         throw new RepairableError(
-          `AI 返回的数据结构不完整${paths ? `（${paths}）` : ''}，未保存本次结果，请重试。`,
+          `The AI reply was incomplete${paths ? `（${paths}）` : ''}, so it was not saved. Try again.`,
           schemaHint(result.error),
           paths,
         );
@@ -465,14 +465,14 @@ export class AiClient {
       if (timedOut)
         return {
           kind: 'timeout',
-          error: new AiError('AI 请求超时，请重试或选择响应更快的模型。'),
+          error: new AiError('The AI timed out. Try again, or choose a faster model.'),
         };
       if (error instanceof RepairableError) return { kind: 'repair', error };
       if (error instanceof AiError) return { kind: 'fatal', error };
       return {
         kind: 'fatal',
         error: new AiError(
-          `无法连接 AI 服务（${new URL(url).host}）：${connectionReason(error)}。请检查网络、API 地址及接口兼容性。`,
+          `Could not reach the AI (${new URL(url).host}）：${connectionReason(error)}. Check the network, address and API compatibility.`,
         ),
       };
     } finally {

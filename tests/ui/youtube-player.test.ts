@@ -146,15 +146,15 @@ describe('learning player video identity', () => {
 
     expect(player.matchesVideo).toBe(false);
     expect(onState).toHaveBeenLastCalledWith({ currentTime: 42, duration: 300, paused: true });
-    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('切换到其他视频'));
+    expect(onError).toHaveBeenCalledExactlyOnceWith(expect.stringContaining('moved to another video'));
     expect(playerWindow.postMessage).toHaveBeenCalledOnce();
     expect(JSON.parse(String(playerWindow.postMessage.mock.calls[0]?.[0]))).toMatchObject({
       func: 'pauseVideo',
     });
     playerWindow.postMessage.mockClear();
-    expect(() => player.seek(150)).toThrow('切换到其他视频');
-    expect(() => player.toggle()).toThrow('切换到其他视频');
-    expect(() => player.speed(2)).toThrow('切换到其他视频');
+    expect(() => player.seek(150)).toThrow('moved to another video');
+    expect(() => player.toggle()).toThrow('moved to another video');
+    expect(() => player.speed(2)).toThrow('moved to another video');
     expect(playerWindow.postMessage).not.toHaveBeenCalled();
   });
 
@@ -169,7 +169,7 @@ describe('learning player video identity', () => {
     expect(player.matchesVideo).toBe(false);
     expect(onState).not.toHaveBeenCalled();
     expect(onError).toHaveBeenCalledOnce();
-    expect(() => player.seek(150)).toThrow('切换到其他视频');
+    expect(() => player.seek(150)).toThrow('moved to another video');
   });
 
   it('ignores video identity changes from an unrelated frame or origin', () => {

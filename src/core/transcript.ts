@@ -19,10 +19,10 @@ function number(value: unknown, label: string): number {
     (typeof value !== 'number' && typeof value !== 'string') ||
     (typeof value === 'string' && !value.trim())
   ) {
-    throw new Error(`字幕${label}缺失或无效。`);
+    throw new Error(`Subtitle ${label} is missing or invalid.`);
   }
   const result = Number(value);
-  if (!Number.isFinite(result) || result < 0) throw new Error(`字幕${label}必须是非负有限数值。`);
+  if (!Number.isFinite(result) || result < 0) throw new Error(`Subtitle ${label} must be a finite, non-negative number.`);
   return result;
 }
 
@@ -48,7 +48,7 @@ function decodeEntities(text: string): string {
 }
 
 function cleanText(text: string): string {
-  if (text.length > MAX_CUE_LENGTH) throw new Error('单条字幕超过 100,000 字符，请拆分后导入。');
+  if (text.length > MAX_CUE_LENGTH) throw new Error('A subtitle line is over 100,000 characters. Split it and import again.');
   return decodeEntities(
     text
       .replace(/<br\s*\/?\s*>/gi, '\n')
@@ -66,14 +66,14 @@ function cleanText(text: string): string {
 /** Validates and sorts cues. Only overlapping exact duplicates / repeated full rolling lines are removed. */
 export function normalizeCues(cues: Cue[]): Cue[] {
   if (!Array.isArray(cues) || cues.length > MAX_CUES)
-    throw new Error('字幕条数无效或超过 100,000 条。');
+    throw new Error('Invalid number of lines, or over 100,000.');
   const sorted = cues
     .map((cue, index) => {
-      if (!cue || typeof cue.text !== 'string') throw new Error(`第 ${index + 1} 条字幕缺少文本。`);
-      const start = number(cue.start, '开始时间');
-      const end = number(cue.end, '结束时间');
+      if (!cue || typeof cue.text !== 'string') throw new Error(`Line ${index + 1} has no text.`);
+      const start = number(cue.start, 'start time');
+      const end = number(cue.end, 'end time');
       if (end <= start || end > MAX_SECONDS)
-        throw new Error(`第 ${index + 1} 条字幕时间范围无效（最多 7 天）。`);
+        throw new Error(`Line ${index + 1} has an invalid time range (7 days at most).`);
       return {
         id: typeof cue.id === 'string' && cue.id ? cue.id : `cue-${index}`,
         start,
@@ -118,7 +118,7 @@ export function normalizeCues(cues: Cue[]): Cue[] {
 
 function timestamp(value: string): number {
   const match = /^(?:(\d{2,}):)?([0-5]\d):([0-5]\d)[.,](\d{3})$/.exec(value);
-  if (!match) throw new Error(`字幕时间戳格式无效：${value}`);
+  if (!match) throw new Error(`Invalid subtitle timestamp: ${value}`);
   return (
     Number(match[1] ?? 0) * 3600 +
     Number(match[2]) * 60 +
@@ -142,9 +142,9 @@ function parseTimedText(text: string, format: 'srt' | 'vtt'): Cue[] {
       continue;
     const timingIndex = lines.findIndex((line) => line.includes('-->'));
     if (timingIndex < 0 || timingIndex > 1)
-      throw new Error('字幕段缺少有效时间戳，请使用 SRT 或 WebVTT 文件。');
+      throw new Error('A subtitle block has no valid timestamp. Use an SRT or WebVTT file.');
     const timing = /^\s*(\S+)\s+-->\s+(\S+)(?:\s+.*)?$/.exec(lines[timingIndex] ?? '');
-    if (!timing) throw new Error('字幕时间戳分隔格式无效。');
+    if (!timing) throw new Error('Invalid timestamp separator.');
     const start = timestamp(timing[1]!);
     const end = timestamp(timing[2]!);
     const content = lines.slice(timingIndex + 1).join('\n');
@@ -312,31 +312,31 @@ function parseJson3(text: string): Cue[] {
   try {
     parsed = JSON.parse(text);
   } catch {
-    throw new Error('YouTube JSON 字幕格式无效。');
+    throw new Error('Invalid YouTube JSON subtitles.');
   }
   const events = object(parsed).events;
   if (!Array.isArray(events) || events.length > MAX_CUES)
-    throw new Error('YouTube 字幕缺少有效 events 列表。');
+    throw new Error('YouTube subtitles have no valid events list.');
   const cues: Cue[] = [];
   const words: Word[] = [];
   let wordTimed = false;
   events.forEach((raw, index) => {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw))
-      throw new Error('YouTube 字幕事件格式无效。');
+      throw new Error('Invalid YouTube subtitle event.');
     const event = object(raw);
     if (event.segs !== undefined && !Array.isArray(event.segs))
-      throw new Error('YouTube 字幕片段列表无效。');
+      throw new Error('Invalid YouTube subtitle segment list.');
     if (!Array.isArray(event.segs) || !event.segs.length) return; // Window/style events are not spoken captions.
     const segments = event.segs.map((segment: unknown) => object(segment));
     if (segments.some((segment) => typeof segment.utf8 !== 'string'))
-      throw new Error('YouTube 字幕片段缺少文本。');
+      throw new Error('A YouTube subtitle segment has no text.');
     const content = segments.map((segment) => segment.utf8 as string).join('');
     if (!content.trim()) return;
-    const eventStart = number(event.tStartMs, '开始时间') / 1000;
-    const offsets = segments.map((segment) => number(segment.tOffsetMs ?? 0, '片段偏移') / 1000);
+    const eventStart = number(event.tStartMs, 'start time') / 1000;
+    const offsets = segments.map((segment) => number(segment.tOffsetMs ?? 0, 'segment offset') / 1000);
     const firstText = segments.findIndex((segment) => (segment.utf8 as string).trim());
     const start = eventStart + (offsets[firstText] ?? 0);
-    const duration = number(event.dDurationMs ?? 0, '持续时间') / 1000;
+    const duration = number(event.dDurationMs ?? 0, 'duration') / 1000;
     let end = eventStart + duration;
     if (duration === 0) {
       let next: unknown;
@@ -348,11 +348,11 @@ function parseJson3(text: string): Cue[] {
       }
       // Some JSON3 streams omit duration; use the next event or a bounded final reading interval.
       end = next
-        ? number(object(next).tStartMs, '开始时间') / 1000
+        ? number(object(next).tStartMs, 'start time') / 1000
         : eventStart + offsets.reduce((max, offset) => Math.max(max, offset), 0) + 3;
     }
     if (offsets.some((offset) => eventStart + offset > end))
-      throw new Error('字幕片段偏移超出持续时间。');
+      throw new Error('A segment offset is past its duration.');
     cues.push({ id: `cue-${index}`, start, end, text: content });
     let opensEvent = true;
     segments.forEach((segment, position) => {
@@ -376,7 +376,7 @@ function parseJson3(text: string): Cue[] {
 }
 
 function xmlText(nodes: unknown, depth = 0): string {
-  if (depth > 20) throw new Error('字幕 XML 嵌套过深。');
+  if (depth > 20) throw new Error('The subtitle XML is nested too deeply.');
   if (!Array.isArray(nodes)) return '';
   return nodes
     .map((raw: unknown) => {
@@ -393,8 +393,8 @@ function xmlText(nodes: unknown, depth = 0): string {
 }
 
 function parseXml(text: string): Cue[] {
-  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new Error('字幕 XML 不支持 DTD 或自定义实体。');
-  if (XMLValidator.validate(text) !== true) throw new Error('XML 字幕格式无效。');
+  if (/<!DOCTYPE|<!ENTITY/i.test(text)) throw new Error('Subtitle XML may not use a DTD or custom entities.');
+  if (XMLValidator.validate(text) !== true) throw new Error('Invalid XML subtitles.');
   const parser = new XMLParser({
     preserveOrder: true,
     ignoreAttributes: false,
@@ -403,14 +403,14 @@ function parseXml(text: string): Cue[] {
     processEntities: false,
   });
   const parsed: unknown = parser.parse(text);
-  if (!Array.isArray(parsed)) throw new Error('XML 字幕格式无效。');
+  if (!Array.isArray(parsed)) throw new Error('Invalid XML subtitles.');
   const root = parsed
     .map((node: unknown) => object(node))
     .find((node) => node.transcript || node.timedtext);
-  if (!root) throw new Error('仅支持 YouTube transcript / timedtext XML 字幕。');
+  if (!root) throw new Error('Only YouTube transcript / timedtext XML is supported.');
   const cues: Cue[] = [];
   const walk = (nodes: unknown, depth: number): void => {
-    if (depth > 20) throw new Error('字幕 XML 嵌套过深。');
+    if (depth > 20) throw new Error('The subtitle XML is nested too deeply.');
     if (!Array.isArray(nodes)) return;
     for (const raw of nodes) {
       const node = object(raw);
@@ -420,16 +420,16 @@ function parseXml(text: string): Cue[] {
         const body = classic ? node.text : node.p;
         const content = xmlText(body);
         if (!content.trim()) continue;
-        const base = number(attrs[classic ? '@_start' : '@_t'], '开始时间') / (classic ? 1 : 1000);
+        const base = number(attrs[classic ? '@_start' : '@_t'], 'start time') / (classic ? 1 : 1000);
         const duration =
-          number(attrs[classic ? '@_dur' : '@_d'], '持续时间') / (classic ? 1 : 1000);
+          number(attrs[classic ? '@_dur' : '@_d'], 'duration') / (classic ? 1 : 1000);
         const firstSegment = Array.isArray(body)
           ? body.map((value: unknown) => object(value)).find((value) => value.s)
           : undefined;
         const offset =
           classic || !firstSegment
             ? 0
-            : number(object(firstSegment[':@'])['@_t'] ?? 0, '片段偏移') / 1000;
+            : number(object(firstSegment[':@'])['@_t'] ?? 0, 'segment offset') / 1000;
         cues.push({
           id: `cue-${cues.length}`,
           start: base + offset,
@@ -447,12 +447,12 @@ function parseXml(text: string): Cue[] {
 }
 
 export function parseTranscript(text: string, format?: Format): Cue[] {
-  if (typeof text !== 'string' || !text.trim()) throw new Error('字幕内容为空。');
+  if (typeof text !== 'string' || !text.trim()) throw new Error('The subtitles are empty.');
   if (
     text.length > MAX_INPUT_LENGTH ||
     new TextEncoder().encode(text).byteLength > MAX_INPUT_LENGTH
   )
-    throw new Error('字幕文件超过 10 MB，请拆分后导入。');
+    throw new Error('The subtitle file is over 10 MB. Split it and import again.');
   const input = text.replace(/^\uFEFF/, '').trim();
   const detected =
     format ??
@@ -470,7 +470,7 @@ export function parseTranscript(text: string, format?: Format): Cue[] {
         ? parseXml(input)
         : parseTimedText(input, detected);
   const cues = normalizeCues(raw);
-  if (!cues.length) throw new Error('字幕中没有可读取的文本，请选择另一条字幕轨道或导入有效文件。');
+  if (!cues.length) throw new Error('The subtitles have no readable text. Choose another track or import a valid file.');
   return cues;
 }
 
@@ -492,7 +492,7 @@ export function findCueIndex(cues: Cue[], time: number): number {
 
 /** Soft character limit: oversized cues stay intact in their own chunk, preserving text and IDs. */
 export function chunkCues(cues: Cue[], maxChars = 12_000): Cue[][] {
-  if (!Number.isFinite(maxChars) || maxChars < 1) throw new Error('字幕分块大小必须大于零。');
+  if (!Number.isFinite(maxChars) || maxChars < 1) throw new Error('Chunk size must be above zero.');
   const chunks: Cue[][] = [];
   let chunk: Cue[] = [];
   let size = 0;

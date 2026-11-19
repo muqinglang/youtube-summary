@@ -33,7 +33,7 @@ function isAdPlaying(): boolean {
 
 function getSnapshot(): { id: string; data: PlayerSnapshot | null } {
   const id = videoIdFromUrl(location.href);
-  if (!id) throw new Error('请在 YouTube 视频播放页打开旁听。');
+  if (!id) throw new Error('Open Sidenote on a YouTube watch page.');
   const player = document.querySelector<YouTubePlayer>('#movie_player');
   let playerData: unknown;
   try {
@@ -118,11 +118,11 @@ async function getTranscript(trackId?: string) {
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(6000)]),
         });
         if (!response.ok || Number(response.headers.get('content-length')) > 10_000_000)
-          throw new Error('字幕接口未返回有效内容');
+          throw new Error('The subtitle endpoint returned nothing usable');
         const raw = await response.text();
         if (!raw.trim() || raw.length > 10_000_000 || !parseTranscript(raw).length)
-          throw new Error('字幕接口返回空正文');
-        if (videoIdFromUrl(location.href) !== id) throw new Error('视频已切换');
+          throw new Error('The subtitle endpoint returned an empty body');
+        if (videoIdFromUrl(location.href) !== id) throw new Error('The video changed');
         return {
           videoId: id,
           language: track.language,
@@ -132,7 +132,7 @@ async function getTranscript(trackId?: string) {
       } catch {
         // An empty 200 is what a fetch without the player's proof-of-origin token now gets.
         if (controller.signal.aborted || videoIdFromUrl(location.href) !== id)
-          throw new Error('视频已切换或读取已取消');
+          throw new Error('The video changed, or reading was cancelled');
       }
       // The player's own request carries that token. Asking it beats scraping the transcript
       // panel, which a background tab may never render.
@@ -148,7 +148,7 @@ async function getTranscript(trackId?: string) {
     return await readNativeTranscript(id, trackId, controller.signal);
   } catch (error) {
     if (controller.signal.aborted)
-      throw new Error('字幕读取已超时或视频已切换，请重试或导入字幕文件。');
+      throw new Error('Reading subtitles timed out or the video changed. Try again, or import a file.');
     throw error;
   } finally {
     clearTimeout(timeout);
@@ -160,12 +160,12 @@ async function run(request: PageRequest): Promise<unknown> {
   if (request.type === 'video:get') return getVideo();
   if (request.type === 'transcript:get') return getTranscript(request.trackId);
   if (isAdPlaying()) {
-    throw new Error('当前正在播放 YouTube 广告，暂时无法操作正片；广告结束后请重试。');
+    throw new Error('A YouTube ad is playing. Try again when it ends.');
   }
   const video = document.querySelector<HTMLVideoElement>(
     '#movie_player video, video.html5-main-video',
   );
-  if (!video) throw new Error('视频播放器尚未就绪，请等待视频加载。');
+  if (!video) throw new Error('The player is not ready. Wait for the video to load.');
   const command = request.command;
   if (command.action === 'seek') {
     video.currentTime = Math.min(
@@ -192,7 +192,7 @@ window.addEventListener('message', (event: MessageEvent<unknown>) => {
   void run(request).then(
     (data) => send({ ok: true, data }),
     (error: unknown) =>
-      send({ ok: false, error: error instanceof Error ? error.message : '播放器操作失败。' }),
+      send({ ok: false, error: error instanceof Error ? error.message : 'The player command failed.' }),
   );
   function send(reply: Reply<unknown>) {
     window.postMessage({ channel: RESPONSE_CHANNEL, id, reply }, location.origin);

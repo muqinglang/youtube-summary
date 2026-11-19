@@ -35,7 +35,7 @@ export function nativeTimestamp(value: string): number | null {
 /** DOM transcripts lack precise end times, so the caller always declares unknown coverage. */
 export function nativeSegmentsToJson3(segments: NativeSegment[], duration?: number): string {
   if (!segments.length || segments.length > 100_000)
-    throw new Error('原生转录没有可读取的段落，或段落数量过多。');
+    throw new Error('The YouTube transcript has no readable lines, or too many.');
   const seen = new Set<string>();
   let textLength = 0;
   const cues = segments
@@ -43,9 +43,9 @@ export function nativeSegmentsToJson3(segments: NativeSegment[], duration?: numb
       const start = nativeTimestamp(segment.timestamp);
       const text = segment.text.replace(/\s+/gu, ' ').trim();
       if (start === null || !text)
-        throw new Error('原生转录的时间戳或正文格式暂不支持，请导入 SRT / VTT 字幕。');
+        throw new Error('The YouTube transcript format is not supported. Import SRT / VTT instead.');
       if (text.length > 10_000 || (textLength += text.length) > 2_000_000)
-        throw new Error('原生转录内容过大，请导入较小的字幕文件。');
+        throw new Error('The YouTube transcript is too large. Import a smaller file.');
       const identity = `${start}\0${text}`;
       if (seen.has(identity)) return [];
       seen.add(identity);
@@ -74,9 +74,9 @@ export function nativeSegmentsToJson3(segments: NativeSegment[], duration?: numb
 }
 
 function assertCurrent(videoId: string, signal?: AbortSignal): void {
-  if (signal?.aborted) throw new DOMException('原生转录读取已取消。', 'AbortError');
+  if (signal?.aborted) throw new DOMException('Reading the YouTube transcript was cancelled.', 'AbortError');
   if (videoIdFromUrl(location.href) !== videoId)
-    throw new Error('视频已切换，请重新读取当前视频字幕。');
+    throw new Error('The video changed. Read this video’s subtitles again.');
 }
 
 function visible(element: Element): boolean {
@@ -119,7 +119,7 @@ function waitFor<T>(
     };
     const onAbort = () => {
       cleanup();
-      reject(new DOMException('原生转录读取已取消。', 'AbortError'));
+      reject(new DOMException('Reading the YouTube transcript was cancelled.', 'AbortError'));
     };
     const check = () => {
       try {
@@ -138,7 +138,7 @@ function waitFor<T>(
     const timeout = setTimeout(() => {
       cleanup();
       reject(
-        new Error('YouTube 原生转录暂时未加载，请在视频下方打开「显示转录」后重试，或导入字幕。'),
+        new Error('The YouTube transcript has not loaded. Open “Show transcript” under the video and try again, or import subtitles.'),
       );
     }, timeoutMs);
     signal?.addEventListener('abort', onAbort, { once: true });
@@ -165,11 +165,11 @@ export async function readNativeTranscript(
     /* Player may still be initializing. */
   }
   const metadata = parsePlayerResponse(response, videoId) || parsePlayerResponse(initial, videoId);
-  if (!metadata) throw new Error('当前视频信息尚未就绪，请稍后重新读取字幕。');
+  if (!metadata) throw new Error('The video is not ready yet. Read the subtitles again shortly.');
   const requested = metadata.tracks.find((track) => track.id === trackId);
   if (trackId && (!requested || metadata.tracks.length !== 1)) {
     throw new Error(
-      '无法确认原生转录与所选字幕轨一致，请选择「自动选择字幕」后重试，或导入指定语言字幕。',
+      'Could not confirm the transcript matches the chosen track. Choose automatically and try again, or import subtitles in that language.',
     );
   }
   const language = metadata.tracks.length === 1 ? metadata.tracks[0]!.language : 'auto';

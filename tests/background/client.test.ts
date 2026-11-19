@@ -61,10 +61,10 @@ describe('OpenAI-compatible client', () => {
         schema,
         signal(),
       ),
-    ).rejects.toThrow('尚未授权');
+    ).rejects.toThrow('not granted');
     await expect(
       new AiClient(DEFAULT_SETTINGS, { fetch: fetcher }).json('', {}, schema, signal()),
-    ).rejects.toThrow('API Key');
+    ).rejects.toThrow('API key');
     expect(fetcher).not.toHaveBeenCalled();
   });
 
@@ -190,7 +190,7 @@ describe('OpenAI-compatible client', () => {
       permissionCheck: async () => true,
       timeoutMs: 10,
     });
-    await expect(client.json('', {}, schema, signal())).rejects.toThrow('超时');
+    await expect(client.json('', {}, schema, signal())).rejects.toThrow('timed out');
     const controller = new AbortController();
     const cancelled = new AiClient(settings, {
       fetch: stalled,

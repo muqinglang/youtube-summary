@@ -27,6 +27,6 @@ describe('surfacing a failure reason', () => {
 
   it('falls back only when there is genuinely nothing to say', () => {
     for (const value of [undefined, null, 'a bare string', 42, {}, { message: '' }, new Error('')])
-      expect(errorMessage(value)).toBe('操作失败，请重试。');
+      expect(errorMessage(value)).toBe('Something went wrong. Try again.');
   });
 });

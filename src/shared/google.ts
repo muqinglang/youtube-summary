@@ -46,12 +46,12 @@ export function idTokenFromRedirect(redirect: string): string {
   try {
     fragment = new URL(redirect).hash.replace(/^#/, '');
   } catch {
-    throw new Error('Google 登录返回了无法解析的地址。');
+    throw new Error('Google sign-in returned an address that could not be read.');
   }
   const params = new URLSearchParams(fragment);
   const error = params.get('error');
-  if (error) throw new Error(`Google 拒绝了这次登录：${error}`);
+  if (error) throw new Error(`Google refused this sign-in: ${error}`);
   const token = params.get('id_token');
-  if (!token) throw new Error('Google 没有返回登录凭证，请重试。');
+  if (!token) throw new Error('Google returned no sign-in token. Try again.');
   return token;
 }

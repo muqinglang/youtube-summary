@@ -4,7 +4,7 @@
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
     <meta name="color-scheme" content="dark" />
-    <title>旁听 Sidenote</title>
+    <title>Sidenote</title>
     <link rel="icon" href="icons/32.png" />
     <link rel="stylesheet" href="panel.css" />
     <script type="module" src="panel.js"></script>
@@ -12,8 +12,8 @@
   <body>
     <section id="sign-in-gate" class="sign-in-gate" aria-labelledby="sign-in-title">
       <span class="brand-mark">s.</span>
-      <h1 id="sign-in-title">登录旁听，开始学习</h1>
-      <p>笔记和术语都存进你的账号。换台电脑、重装扩展，打开同一个视频，内容都还在。</p>
+      <h1 id="sign-in-title">Sign in to start learning</h1>
+      <p>Your notes and terms are saved to your account. On another computer, or after reinstalling, open the same video and they are still there.</p>
       <button type="button" class="button primary google-signin" id="sign-in">
         <svg viewBox="0 0 18 18" width="16" height="16" aria-hidden="true">
           <path
@@ -33,33 +33,33 @@
             fill="#EA4335"
           />
         </svg>
-        用 Google 账号登录
+        Sign in with Google
       </button>
       <p class="form-error" id="sign-in-error" role="alert" hidden></p>
-      <p class="sign-in-note">只读取邮箱地址，用来识别你的账号。</p>
+      <p class="sign-in-note">Only your email address is read, to identify your account.</p>
     </section>
     <header class="app-header">
       <div class="brand">
         <span class="brand-mark">s.</span>
-        <div>旁听 <span>Sidenote</span></div>
+        <div>Sidenote</div>
       </div>
       <div class="actions">
-        <button class="icon-button" id="guide-open" title="功能引导" aria-label="功能引导">?</button
-        ><button class="text-button" id="settings-open">设置</button
-        ><button class="icon-button" id="panel-close" title="关闭面板" aria-label="关闭面板">
+        <button class="icon-button" id="guide-open" title="Tour" aria-label="Tour">?</button
+        ><button class="text-button" id="settings-open">Settings</button
+        ><button class="icon-button" id="panel-close" title="Close panel" aria-label="Close panel">
           ×
         </button>
       </div>
     </header>
     <section class="video-info">
-      <p class="eyebrow" id="video-author">YouTube 学习空间</p>
-      <h1 id="video-title">正在连接视频…</h1>
+      <p class="eyebrow" id="video-author">YouTube study space</p>
+      <h1 id="video-title">Connecting to the video…</h1>
       <div class="video-meta">
-        <span id="video-duration"></span><span id="source-state">等待字幕</span>
+        <span id="video-duration"></span><span id="source-state">Waiting for subtitles</span>
       </div>
     </section>
     <div class="notice" id="notice" role="status" hidden></div>
-    <nav class="tabs" role="tablist" aria-label="学习功能">
+    <nav class="tabs" role="tablist" aria-label="Study tools">
       <button
         id="tab-guide"
         role="tab"
@@ -68,7 +68,7 @@
         aria-selected="false"
         tabindex="-1"
       >
-        引导提问</button
+        Guide</button
       ><button
         id="tab-transcript"
         role="tab"
@@ -76,7 +76,7 @@
         aria-controls="view-transcript"
         aria-selected="true"
       >
-        字幕 <small id="cue-count">0</small></button
+        Subtitles <small id="cue-count">0</small></button
       ><button
         id="tab-chat"
         role="tab"
@@ -85,7 +85,7 @@
         aria-selected="false"
         tabindex="-1"
       >
-        问答</button
+        Q&amp;A</button
       ><button
         id="tab-retell"
         role="tab"
@@ -94,7 +94,7 @@
         aria-selected="false"
         tabindex="-1"
       >
-        复述
+        Retell
       </button>
     </nav>
 
@@ -106,9 +106,9 @@
         aria-labelledby="tab-transcript"
       >
         <div class="subtitle-bar">
-          <div class="engine-toggle" role="group" aria-label="翻译方式">
-            <button id="engine-google" class="engine-tab" aria-selected="true">默认字幕</button
-            ><button id="engine-ai" class="engine-tab" aria-selected="false">AI 字幕</button>
+          <div class="engine-toggle" role="group" aria-label="Translation engine">
+            <button id="engine-google" class="engine-tab" aria-selected="true">Default</button
+            ><button id="engine-ai" class="engine-tab" aria-selected="false">AI</button>
           </div>
           <span class="translate-status" id="translate-status" hidden></span>
           <button
@@ -116,15 +116,15 @@
             class="icon-button"
             aria-expanded="false"
             aria-controls="settings-drawer"
-            title="翻译设置"
-            aria-label="翻译设置"
+            title="Translation settings"
+            aria-label="Translation settings"
           >
             ⚙
           </button>
         </div>
         <div class="settings-drawer" id="settings-drawer" hidden>
           <div class="drawer-field">
-            <label for="target-language">翻译成</label
+            <label for="target-language">Translate into</label
             ><select id="target-language">
               <option value="简体中文">简体中文</option>
               <option value="English">English</option>
@@ -139,35 +139,35 @@
             </select>
           </div>
           <div class="drawer-field">
-            <label for="track-select">原文字幕</label
-            ><select id="track-select" title="原文字幕轨">
-              <option value="">自动选择字幕</option>
+            <label for="track-select">Source subtitles</label
+            ><select id="track-select" title="Source subtitle track">
+              <option value="">Choose automatically</option>
             </select>
           </div>
           <div class="drawer-field">
-            <label for="display-mode">字幕显示</label
+            <label for="display-mode">List shows</label
             ><select id="display-mode">
-              <option value="bilingual">双语对照</option>
-              <option value="original">仅原文</option>
-              <option value="translated">仅译文</option>
+              <option value="bilingual">Bilingual</option>
+              <option value="original">Original only</option>
+              <option value="translated">Translation only</option>
             </select>
           </div>
           <div class="drawer-field">
-            <label for="font-size">列表字号</label
+            <label for="font-size">List text size</label
             ><select id="font-size">
-              <option value="standard">标准</option>
-              <option value="large">大</option>
+              <option value="standard">Standard</option>
+              <option value="large">Large</option>
             </select>
           </div>
           <label class="inline-check"
-            ><input type="checkbox" id="auto-translate" checked /> 随播放自动翻译</label
+            ><input type="checkbox" id="auto-translate" checked /> Translate as it plays</label
           ><label class="inline-check"
-            ><input type="checkbox" id="overlay-enabled" checked /> 视频下方显示字幕</label
+            ><input type="checkbox" id="overlay-enabled" checked /> Show subtitles under the video</label
           >
           <div class="drawer-actions">
-            <button class="button small" id="translate-btn">翻译全部</button
-            ><button class="text-button" id="reload-transcript">重新读取</button
-            ><button class="text-button" id="import-open">导入 SRT / VTT</button
+            <button class="button small" id="translate-btn">Translate all</button
+            ><button class="text-button" id="reload-transcript">Reload</button
+            ><button class="text-button" id="import-open">Import SRT / VTT</button
             ><input
               id="subtitle-file"
               type="file"
@@ -177,58 +177,67 @@
           </div>
           <p class="translation-hint" id="translation-hint"></p>
           <div class="google-web-fallback" id="google-web-fallback" hidden>
-            <button class="text-button" id="google-web-open">用 Google 网页翻译当前句 ↗</button>
-            <span>只打开当前句，不会自动回填整片字幕。</span>
+            <button class="text-button" id="google-web-open">Translate this line on Google ↗</button>
+            <span>Opens only the current line; nothing is filled in automatically.</span>
           </div>
         </div>
         <div class="transcript-tools">
           <input
             type="search"
             id="search"
-            aria-label="搜索字幕"
-            placeholder="搜索原文或译文"
-          /><button id="clip-current" class="text-button" title="把正在播放的这一句存进笔记">
-            存为笔记</button
+            aria-label="Search subtitles"
+            placeholder="Search original or translation"
+          /><button id="clip-current" class="text-button" title="Save the line now playing to your notes">
+            Save note</button
           ><button id="follow-btn" class="text-button is-active" aria-pressed="true">
-            跟随播放
+            Follow
           </button>
         </div>
-        <div id="transcript-list" class="scroll transcript-list" tabindex="0" aria-label="字幕列表">
+        <div id="transcript-list" class="scroll transcript-list" tabindex="0" aria-label="Subtitle list">
           <div class="empty">
             <div class="empty-mark">CC</div>
-            <h2>正在读取字幕</h2>
-            <p>首次读取通常需要几秒钟。</p>
+            <h2>Reading subtitles</h2>
+            <p>The first read usually takes a few seconds.</p>
           </div>
         </div>
         <div class="transcript-footer"><span id="caption-range"></span></div>
       </section>
       <section id="view-guide" class="view" role="tabpanel" aria-labelledby="tab-guide" hidden>
         <div class="view-tools">
-          <span>AI 依据字幕提出，点「答案」展开</span
+          <span>Questions from the subtitles. Tap Answer to reveal.</span
+          ><div id="guide-language" class="guide-language" role="group" aria-label="Guide language">
+            <button data-guide-language="en" aria-pressed="false">English</button
+            ><button data-guide-language="zh" aria-pressed="false" lang="zh-CN">中文</button
+            ><button data-guide-language="both" aria-pressed="true">Both</button>
+          </div
           ><button id="guide-refresh" class="text-button" data-generate-guide hidden>
-            重新生成
+            Regenerate
           </button>
         </div>
+        <p id="guide-no-english" class="guide-no-english" hidden>
+          This guide has no English yet.
+          <button class="text-button" data-generate-guide>Regenerate</button>
+        </p>
         <div
           id="guide-list"
           class="scroll guide-list"
           tabindex="0"
-          aria-label="引导问题"
+          aria-label="Guide questions"
           hidden
         ></div>
         <div id="guide-empty" class="scroll empty" tabindex="0">
           <div class="empty-mark">?</div>
-          <h2>先带着问题，再看视频</h2>
-          <p>AI 读完整片字幕，提出几个关键问题。带着它们看，比看完再回想记得牢。</p>
-          <button class="button" data-generate-guide>生成引导问题</button>
+          <h2>Questions first, then watch</h2>
+          <p>AI reads the whole transcript and asks a few key questions. Watching with them in mind sticks better than recalling afterwards.</p>
+          <button class="button" data-generate-guide>Generate guide</button>
         </div>
       </section>
-      <section id="view-glossary" class="view" role="region" aria-label="术语表" hidden>
+      <section id="view-glossary" class="view" role="region" aria-label="Glossary" hidden>
         <div class="view-tools">
-          <span>视频默认你已经知道的东西</span>
+          <span>What the video assumes you know</span>
           <span class="chapter-heading-actions"
             ><button id="glossary-refresh" class="text-button" data-generate-glossary hidden>
-              重新整理</button
+              Regenerate</button
             ><span id="glossary-count"></span
           ></span>
         </div>
@@ -236,50 +245,50 @@
           id="glossary-list"
           class="scroll glossary-list"
           tabindex="0"
-          aria-label="术语表"
+          aria-label="Glossary"
           hidden
         ></div>
         <div id="glossary-empty" class="scroll empty" tabindex="0">
-          <div class="empty-mark">词</div>
-          <h2>先认识这些词</h2>
+          <div class="empty-mark">Aa</div>
+          <h2>Know these words first</h2>
           <p>
-            把视频里没解释就直接用起来的概念、人物、工具和作品整理成一页，每条都能跳到它首次出现的位置。
+            Concepts, people, tools and works the video uses without explaining, on one page. Each one jumps to where it first comes up.
           </p>
-          <button class="button" data-generate-glossary>整理术语表</button>
+          <button class="button" data-generate-glossary>Build glossary</button>
         </div>
       </section>
-      <section id="view-notes" class="view" role="region" aria-label="笔记" hidden>
+      <section id="view-notes" class="view" role="region" aria-label="Notes" hidden>
         <div class="view-tools">
-          <a class="text-button" href="center.html#notes" target="_blank" title="学习中心里按视频查看、搜索全部笔记"
-            >全部笔记 ↗</a
+          <a class="text-button" href="center.html#notes" target="_blank" title="See and search every note, by video, in the learning center"
+            >All notes ↗</a
           >
           <span class="chapter-heading-actions"
-            ><button id="notes-clear" class="text-button" hidden>清空</button
+            ><button id="notes-clear" class="text-button" hidden>Clear</button
             ><span id="notes-count"></span
           ></span>
         </div>
-        <div id="notes-list" class="scroll notes-list" tabindex="0" aria-label="笔记" hidden></div>
+        <div id="notes-list" class="scroll notes-list" tabindex="0" aria-label="Notes" hidden></div>
         <div id="notes-empty" class="scroll empty" tabindex="0">
           <div class="empty-mark">✎</div>
-          <h2>把要紧的句子留下</h2>
+          <h2>Keep the lines that matter</h2>
           <p>
-            在字幕区点「存为笔记」，或选中一段文字后存下来。每条都带时间点和译文，可以写下自己的想法，随笔记一起导出。
+            Tap Save note in the subtitles, or select some text and save it. Each note keeps its time and translation, and your own thoughts, and exports with your notes.
           </p>
-          <button class="button" data-tab="transcript">回到字幕</button>
+          <button class="button" data-tab="transcript">Back to subtitles</button>
         </div>
       </section>
       <section id="view-retell" class="view" role="tabpanel" aria-labelledby="tab-retell" hidden>
         <div class="scroll retell" tabindex="-1">
           <p class="retell-intro">
-            用英语讲给一个没看过这个视频的人听。讲不清的地方，就是还没懂的地方。
+            Explain it in English to someone who has not seen the video. Where you get stuck is what you have not understood yet.
           </p>
-          <label class="retell-label" for="retell-target">复述什么</label>
+          <label class="retell-label" for="retell-target">Retell</label>
           <select id="retell-target"></select>
           <p id="retell-guide-hint" class="retell-hint" hidden>
-            想逐个问题复述，先<button class="text-button" data-generate-guide>生成引导提问</button>。
+            To retell one question at a time, first <button class="text-button" data-generate-guide>Generate guide</button>.
           </p>
           <div id="retell-question" class="retell-question" hidden></div>
-          <label class="sr-only" for="retell-text">你的复述（英文）</label>
+          <label class="sr-only" for="retell-text">Your retelling, in English</label>
           <textarea
             id="retell-text"
             lang="en"
@@ -289,11 +298,11 @@
           ></textarea>
           <div class="retell-actions">
             <span id="retell-words" class="retell-words"></span>
-            <button id="retell-submit" class="button primary" disabled>让 AI 点评</button>
+            <button id="retell-submit" class="button primary" disabled>Get feedback</button>
           </div>
           <div id="retell-review" class="retell-review" aria-live="polite" hidden></div>
           <section id="retell-history-wrap" hidden>
-            <h3 class="retell-history-title">之前的复述</h3>
+            <h3 class="retell-history-title">Earlier attempts</h3>
             <ol id="retell-history" class="retell-history"></ol>
           </section>
         </div>
@@ -302,36 +311,36 @@
         <div id="messages" class="scroll messages" aria-live="polite">
           <div class="empty chat-welcome">
             <div class="empty-mark cat-mark"></div>
-            <h2>带着问题，深入理解</h2>
-            <p>只依据这段视频的内容回答，并给出可以回看的时间点。</p>
+            <h2>Ask, and understand it deeply</h2>
+            <p>Answers come only from this video, with times you can jump back to.</p>
             <div class="suggestions">
-              <button data-question="这段视频最重要的三个观点是什么？">
-                最重要的三个观点是什么？ <span>↗</span></button
-              ><button data-question="把视频里的建议整理成一份行动清单。">
-                整理一份行动清单 <span>↗</span>
+              <button data-question="What are the three most important points in this video?">
+                Top three points <span>↗</span></button
+              ><button data-question="Turn the advice in this video into an action list.">
+                Make an action list <span>↗</span>
               </button>
             </div>
           </div>
         </div>
-        <div id="ask-scope" class="ask-scope" role="group" aria-label="搜索范围" hidden>
+        <div id="ask-scope" class="ask-scope" role="group" aria-label="Search scope" hidden>
           <button type="button" class="scope-chip" data-scope="video" aria-pressed="true">
-            本视频</button
+            This video</button
           ><button type="button" class="scope-chip" data-scope="library" aria-pressed="false">
-            我的资料库
+            My library
           </button>
         </div>
         <form id="question-form">
           <div class="composer">
-            <label for="question" class="sr-only">关于视频的问题</label
+            <label for="question" class="sr-only">Question about the video</label
             ><textarea
               id="question"
               rows="2"
               maxlength="2000"
-              placeholder="关于这段视频，你想了解什么？"
+              placeholder="What would you like to know about this video?"
             ></textarea>
             <div class="composer-bar">
-              <span>Enter 发送，Shift + Enter 换行</span
-              ><button type="submit" id="ask-btn" class="button primary" aria-label="发送问题">
+              <span>Enter to send, Shift + Enter for a new line</span
+              ><button type="submit" id="ask-btn" class="button primary" aria-label="Send question">
                 <svg viewBox="0 0 16 16" aria-hidden="true">
                   <path
                     d="M8 12.5V4M4.5 7.5 8 4l3.5 3.5"
@@ -350,7 +359,7 @@
       <div id="job-status" class="job-overlay" hidden role="status" aria-live="polite">
         <div class="job-card">
           <div id="job-mascot" class="job-mascot" aria-hidden="true"></div>
-          <p id="job-label" class="job-label">正在处理</p>
+          <p id="job-label" class="job-label">Working</p>
           <div
             id="job-progress"
             class="job-track"
@@ -363,16 +372,16 @@
           </div>
           <p class="job-meta"><span id="job-step"></span><span id="job-elapsed"></span></p>
           <p id="job-hint" class="job-hint"></p>
-          <button class="text-button" id="cancel-job">取消</button>
+          <button class="text-button" id="cancel-job">Cancel</button>
         </div>
       </div>
     </main>
     <footer class="app-footer">
-      <div class="footer-nav" role="group" aria-label="我的内容">
+      <div class="footer-nav" role="group" aria-label="My content">
         <button id="tab-glossary" class="footer-tab" data-tab="glossary" aria-pressed="false">
-          术语 <small id="glossary-badge"></small></button
+          Terms <small id="glossary-badge"></small></button
         ><button id="tab-notes" class="footer-tab" data-tab="notes" aria-pressed="false">
-          笔记 <small id="notes-badge"></small>
+          Notes <small id="notes-badge"></small>
         </button>
       </div>
       <div class="export-wrap">
@@ -381,8 +390,8 @@
           id="export-open"
           disabled
           aria-expanded="false"
-          title="导出字幕和笔记"
-          aria-label="导出字幕和笔记"
+          title="Export subtitles and notes"
+          aria-label="Export subtitles and notes"
         >
           <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true">
             <path
@@ -397,9 +406,9 @@
         </button>
         <div id="export-menu" class="export-menu" hidden>
           <section class="export-subtitles" aria-labelledby="export-subtitles-title">
-            <h3 id="export-subtitles-title">导出全部字幕</h3>
-            <div class="export-choice" role="radiogroup" aria-label="字幕格式">
-              <span>格式</span>
+            <h3 id="export-subtitles-title">Export all subtitles</h3>
+            <div class="export-choice" role="radiogroup" aria-label="Subtitle format">
+              <span>Format</span>
               <label
                 ><input type="radio" name="subtitle-format" value="srt" checked /><span
                   >SRT</span
@@ -410,32 +419,32 @@
                 ><input type="radio" name="subtitle-format" value="pdf" /><span>PDF</span></label
               >
             </div>
-            <div class="export-choice" role="radiogroup" aria-label="字幕内容">
-              <span>内容</span>
+            <div class="export-choice" role="radiogroup" aria-label="Subtitle content">
+              <span>Content</span>
               <label
                 ><input type="radio" name="subtitle-content" value="bilingual" checked /><span
-                  >双语</span
+                  >Bilingual</span
                 ></label
               >
               <label
                 ><input type="radio" name="subtitle-content" value="original" /><span
-                  >原文</span
+                  >Original</span
                 ></label
               >
               <label
                 ><input type="radio" name="subtitle-content" value="translated" /><span
-                  >译文</span
+                  >Translation</span
                 ></label
               >
             </div>
             <button type="button" class="button primary wide" id="export-subtitles">
-              导出字幕
+              Export subtitles
             </button>
             <p id="export-subtitles-status" class="export-status" aria-live="polite" hidden></p>
           </section>
-          <h3 class="export-heading">笔记</h3>
+          <h3 class="export-heading">Notes</h3>
           <button data-export="clips">
-            <b>✎</b><span>我的笔记<small>你留下的句子与想法，Markdown</small></span>
+            <b>✎</b><span>My notes<small>Your saved lines and thoughts, as Markdown</small></span>
           </button>
         </div>
       </div>
@@ -444,36 +453,36 @@
     <dialog id="settings-dialog" aria-labelledby="settings-title">
       <header>
         <div>
-          <p class="eyebrow">连接你的 AI</p>
-          <h2 id="settings-title">模型与偏好设置</h2>
+          <p class="eyebrow">Connect your AI</p>
+          <h2 id="settings-title">Model and preferences</h2>
         </div>
-        <button class="icon-button" data-close="settings-dialog" aria-label="关闭设置">×</button>
+        <button class="icon-button" data-close="settings-dialog" aria-label="Close settings">×</button>
       </header>
       <form id="settings-form">
         <div class="account-row">
-          <span>已登录 <b id="account-email"></b></span
-          ><button type="button" class="text-button" id="account-signout">退出登录</button>
+          <span>Signed in as <b id="account-email"></b></span
+          ><button type="button" class="text-button" id="account-signout">Sign out</button>
         </div>
-        <p class="hint">笔记和术语都保存在这个账号里，退出登录不会删除任何内容。</p>
-        <div id="mode-toggle" class="mode-toggle" role="group" aria-label="运行方式">
+        <p class="hint">Notes and terms are kept in this account. Signing out deletes nothing.</p>
+        <div id="mode-toggle" class="mode-toggle" role="group" aria-label="How AI runs">
           <button type="button" id="mode-byok" class="engine-tab" aria-selected="true">
-            用自己的 Key</button
+            Own API key</button
           ><button type="button" id="mode-hosted" class="engine-tab" aria-selected="false">
-            登录订阅
+            Subscription
           </button>
         </div>
         <p class="hint" id="mode-hint"></p>
         <fieldset id="hosted-fields" class="settings-group" hidden disabled>
           <p class="hint" id="account-summary"></p>
           <div class="dialog-actions">
-            <button type="button" class="button" id="account-refresh">刷新状态</button>
+            <button type="button" class="button" id="account-refresh">Refresh</button>
           </div>
         </fieldset>
         <fieldset id="byok-fields" class="settings-group">
-          <label for="provider">AI 服务商</label
+          <label for="provider">AI provider</label
           ><select id="provider" required></select>
-          <p class="hint" id="provider-hint">选择服务商后，自动使用官方服务地址。</p>
-          <label for="model">模型</label
+          <p class="hint" id="provider-hint">The provider's official address is used automatically.</p>
+          <label for="model">Model</label
           ><select id="model" required></select
           ><label for="api-key">API Key</label
           ><input
@@ -481,27 +490,27 @@
             type="password"
             autocomplete="off"
             spellcheck="false"
-            placeholder="输入 API Key"
+            placeholder="Enter API key"
           />
-          <p class="hint" id="key-status">密钥不会显示在视频页面。</p>
+          <p class="hint" id="key-status">The key is never shown on the video page.</p>
           <label class="inline-check"
-            ><input id="remember-key" type="checkbox" /> 在本机记住密钥</label
+            ><input id="remember-key" type="checkbox" /> Remember the key on this computer</label
           >
           <p class="hint">
-            不勾选时，密钥仅保留到浏览器关闭。AI 功能会将所需字幕和提问发送给此服务；默认字幕使用
-            Google 云端翻译。
+            Unchecked, the key is kept only until the browser closes. AI features send the needed subtitles and questions to this provider; default subtitles use
+            Google Translate.
           </p>
         </fieldset>
         <div id="settings-error" class="form-error" role="alert" hidden></div>
         <div class="dialog-actions" id="byok-actions">
-          <button type="button" class="text-button" id="clear-key">清除密钥</button
-          ><button type="submit" class="button primary" id="save-settings">保存设置</button>
+          <button type="button" class="text-button" id="clear-key">Clear key</button
+          ><button type="submit" class="button primary" id="save-settings">Save</button>
         </div>
-        <button type="button" class="button wide" id="test-connection">测试连接</button>
-        <p class="hint">连接测试会发送一条简短请求，可能产生少量 API 费用。</p>
+        <button type="button" class="button wide" id="test-connection">Test connection</button>
+        <p class="hint">The connection test sends one short request, which may cost a little.</p>
       </form>
       <div class="settings-cache">
-        <span>本地学习缓存</span><button class="text-button" id="clear-cache">清除缓存</button>
+        <span>Local study cache</span><button class="text-button" id="clear-cache">Clear cache</button>
       </div>
     </dialog>
     <dialog id="guide-dialog" aria-labelledby="guide-title">
@@ -510,27 +519,27 @@
           <p class="eyebrow" id="guide-count">01 / 05</p>
           <h2 id="guide-title"></h2>
         </div>
-        <button class="icon-button" data-close="guide-dialog" aria-label="关闭引导">×</button>
+        <button class="icon-button" data-close="guide-dialog" aria-label="Close tour">×</button>
       </header>
       <p id="guide-copy" class="guide-copy"></p>
       <div class="dialog-actions">
-        <button class="text-button" id="guide-prev">上一步</button
-        ><button class="button primary" id="guide-next">下一步</button>
+        <button class="text-button" id="guide-prev">Back</button
+        ><button class="button primary" id="guide-next">Next</button>
       </div>
     </dialog>
     <div
       id="explain-bubble"
       class="explain-bubble"
       role="dialog"
-      aria-label="划词解释"
+      aria-label="Explain selection"
       hidden
     ></div>
-    <aside id="explain-panel" class="explain-panel" role="dialog" aria-label="AI 解释">
+    <aside id="explain-panel" class="explain-panel" role="dialog" aria-label="AI explanation">
       <div class="explain-panel-head">
         <span id="explain-panel-icon" class="explain-panel-icon" aria-hidden="true"></span
-        ><span id="explain-panel-title">AI 解释</span>
-        <button id="explain-panel-clip" class="button small">存为笔记</button
-        ><button id="explain-close" class="icon-button explain-close" aria-label="关闭">✕</button>
+        ><span id="explain-panel-title">AI explanation</span>
+        <button id="explain-panel-clip" class="button small">Save note</button
+        ><button id="explain-close" class="icon-button explain-close" aria-label="Close">✕</button>
       </div>
       <div id="explain-panel-body" class="explain-panel-body scroll" tabindex="0"></div>
     </aside>

@@ -93,11 +93,11 @@ export class HostedClient {
     init: { method: 'GET' | 'POST'; body?: unknown; signal: AbortSignal; auth?: boolean },
   ): Promise<T> {
     assertNotAborted(init.signal);
-    if (!isAllowedHostedUrl(this.serverUrl)) throw new AiError('托管服务地址无效。');
+    if (!isAllowedHostedUrl(this.serverUrl)) throw new AiError('Invalid hosted service address.');
     const origin = new URL(this.serverUrl).origin;
     if (!(await this.permissionCheck(`${origin}/*`)))
-      throw new AiError('尚未授权访问托管服务，请在设置中重新保存并允许访问。');
-    if (init.auth && !this.token) throw new AiError('请先登录托管服务。');
+      throw new AiError('Access to the hosted service is not granted. Save settings again and allow access.');
+    if (init.auth && !this.token) throw new AiError('Sign in to the hosted service first.');
     const controller = new AbortController();
     const onAbort = () => controller.abort();
     init.signal.addEventListener('abort', onAbort, { once: true });
@@ -116,27 +116,27 @@ export class HostedClient {
         cache: 'no-store',
       });
       const text = await response.text();
-      if (text.length > MAX_RESPONSE_BYTES) throw new AiError('托管服务返回内容过大。');
+      if (text.length > MAX_RESPONSE_BYTES) throw new AiError('The hosted service reply is too large.');
       let raw: unknown;
       try {
         raw = text ? JSON.parse(text) : {};
       } catch {
-        throw new AiError('托管服务返回了无效响应。');
+        throw new AiError('The hosted service returned an invalid reply.');
       }
       if (!response.ok) {
         // The server writes messages meant for this user; anything else stays generic.
         const parsed = errorBody.safeParse(raw);
         if (response.status === 401)
-          throw new SessionExpiredError(parsed.data?.error ?? '登录状态已失效，请重新登录。');
-        throw new AiError(parsed.data?.error ?? `托管服务请求失败（HTTP ${response.status}）。`);
+          throw new SessionExpiredError(parsed.data?.error ?? 'Your sign-in expired. Sign in again.');
+        throw new AiError(parsed.data?.error ?? `The hosted service request failed (HTTP ${response.status}）。`);
       }
       const parsed = schema.safeParse(raw);
-      if (!parsed.success) throw new AiError('托管服务返回的数据结构不正确。');
+      if (!parsed.success) throw new AiError('The hosted service reply was malformed.');
       return parsed.data;
     } catch (error) {
       if (init.signal.aborted) throw new DOMException('Cancelled', 'AbortError');
       if (error instanceof AiError) throw error;
-      throw new AiError('无法连接托管服务，请检查网络和服务地址。');
+      throw new AiError('Could not reach the hosted service. Check the network and address.');
     } finally {
       clearTimeout(timer);
       init.signal.removeEventListener('abort', onAbort);
@@ -210,7 +210,7 @@ export class HostedClient {
       auth: true,
     });
     if (created.result) return created.result as AiResult;
-    if (!created.jobId) throw new AiError(created.error ?? '托管服务未返回任务编号。');
+    if (!created.jobId) throw new AiError(created.error ?? 'The hosted service returned no job id.');
     const serverJobId = created.jobId;
     // Cancelling locally must also stop the server, or it keeps spending the user's quota.
     signal.addEventListener('abort', () => void this.cancel(serverJobId), { once: true });
@@ -225,8 +225,8 @@ export class HostedClient {
       });
       if (view.progress) onProgress(view.progress satisfies Omit<JobProgress, 'jobId'>);
       if (view.status === 'done' && view.result) return view.result as AiResult;
-      if (view.status === 'done') throw new AiError('托管服务未返回结果，请重试。');
-      if (view.status !== 'running') throw new AiError(view.error ?? '托管任务未完成。');
+      if (view.status === 'done') throw new AiError('The hosted service returned no result. Try again.');
+      if (view.status !== 'running') throw new AiError(view.error ?? 'The hosted job did not finish.');
     }
   }
 
