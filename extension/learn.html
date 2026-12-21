@@ -142,18 +142,34 @@
             </button>
           </div>
           <div class="playback">
-            <label for="timeline" class="sr-only">Playback position</label
-            ><input id="timeline" type="range" min="0" max="1" value="0" step="0.1" />
             <div class="playback-row">
               <div class="playback-main">
-                <button id="play" aria-label="Play or pause">▶</button
-                ><button id="backward" title="Back 10 seconds" aria-label="Back 10 seconds">
-                  ↶<small>10</small></button
-                ><button id="forward" title="Forward 10 seconds" aria-label="Forward 10 seconds">
-                  ↷<small>10</small></button
-                ><time id="clock">0:00 / 0:00</time>
+                <button id="play" aria-label="Play or pause" data-paused="true">
+                  <svg class="player-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
+                    <path class="play-shape" d="M5 3.9a1 1 0 0 1 1.5-.9L17 9.1a1 1 0 0 1 0 1.8L6.5 17A1 1 0 0 1 5 16.1z"/>
+                    <path class="pause-shape" d="M4 4h4v12H4zm8 0h4v12h-4z"/>
+                  </svg>
+                </button>
+                <button id="backward" title="Back 10 seconds" aria-label="Back 10 seconds">
+                  <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path transform="translate(24 0) scale(-1 1)" d="M19 7a9 9 0 1 0 2 7M19 2v5h-5"/><path stroke-width="1.45" d="m7 11 2-1.3V16m7-4.25a2 2 0 0 0-4 0v2.5a2 2 0 0 0 4 0z"/></svg>
+                </button>
+                <button id="forward" title="Forward 10 seconds" aria-label="Forward 10 seconds">
+                  <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path d="M19 7a9 9 0 1 0 2 7M19 2v5h-5"/><path stroke-width="1.45" d="m7 11 2-1.3V16m7-4.25a2 2 0 0 0-4 0v2.5a2 2 0 0 0 4 0z"/></svg>
+                </button>
+              </div>
+              <div id="clock">
+                <time id="elapsed">0:00</time>
+                <div class="loop-track">
+                  <label for="timeline" class="sr-only">Playback position</label>
+                  <input id="timeline" type="range" min="0" max="1" value="0" step="0.1" />
+                  <div id="loop-region" hidden>
+                    <span data-edge="a" title="Drag start"></span><span data-edge="b" title="Drag end"></span>
+                  </div>
+                </div>
+                <time id="duration">0:00</time>
               </div>
               <div class="playback-options">
+
                 <div class="menu-wrap">
                   <div id="speed-menu" class="player-menu" role="group" aria-label="Playback speed" hidden>
                     <div class="player-menu-head">
@@ -161,25 +177,7 @@
                     </div>
                     <div class="player-menu-grid" id="speed-options"></div>
                   </div>
-                  <button id="speed-toggle" aria-label="Playback speed" aria-expanded="false" title="Playback speed">
-                    <svg viewBox="0 0 20 20" aria-hidden="true" class="player-icon">
-                      <path
-                        d="M3.6 15.2a8 8 0 1 1 12.8 0"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.7"
-                        stroke-linecap="round"
-                      />
-                      <path
-                        d="M10 11.2 13.6 7"
-                        fill="none"
-                        stroke="currentColor"
-                        stroke-width="1.7"
-                        stroke-linecap="round"
-                      />
-                      <circle cx="10" cy="11.6" r="1.5" fill="currentColor" />
-                    </svg>
-                  </button>
+                  <button id="speed-toggle" aria-label="Playback speed" aria-expanded="false" title="Playback speed">1×</button>
                 </div>
                 <div class="menu-wrap">
                   <div
@@ -259,8 +257,59 @@
                     </svg>
                   </button>
                 </div>
-                <button id="fullscreen" aria-label="Full screen" title="Full screen">⛶</button>
+                <button id="fullscreen" aria-label="Full screen" title="Full screen">
+                  <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path d="M4 9V4h5m6 0h5v5M4 15v5h5m6 0h5v-5"/></svg>
+                </button>
               </div>
+            </div>
+            <div class="loop-tools" id="loop-tools" role="group" aria-label="Listening practice" hidden>
+              <div class="menu-wrap">
+                <button id="loop-edit" aria-expanded="false" aria-controls="loop-menu" title="Edit start, end, repeats and pause" aria-label="Edit clip and repeat settings">
+                  <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path d="M4 7h3m6 0h7M4 17h7m6 0h3"/><circle cx="10" cy="7" r="3"/><circle cx="14" cy="17" r="3"/></svg>
+                  <span id="clip-range"></span>
+                  <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path d="m6 14 6-6 6 6"/></svg>
+                </button>
+                <div id="loop-menu" class="player-menu" role="group" aria-label="Clip settings" hidden>
+                  <div class="player-menu-head">Clip settings <b id="clip-length"></b></div>
+                  <div class="trim-row">
+                    <div class="trim">
+                      <button data-trim="a" data-step="-1" aria-label="Start 0.1 seconds earlier">−</button>
+                      <button id="mark-a" title="Set start at playhead (A)">A <time>0:00.0</time></button>
+                      <button data-trim="a" data-step="1" aria-label="Start 0.1 seconds later">+</button>
+                    </div>
+                    <div class="trim">
+                      <button data-trim="b" data-step="-1" aria-label="End 0.1 seconds earlier">−</button>
+                      <button id="mark-b" title="Set end at playhead (B)">B <time>0:00.0</time></button>
+                      <button data-trim="b" data-step="1" aria-label="End 0.1 seconds later">+</button>
+                    </div>
+                  </div>
+                  <div class="repeat-options">
+                    <label>Plays<select id="loop-count" aria-label="Plays per clip" title="Plays per clip">
+                      <option value="1">1×</option><option value="3" selected>3×</option>
+                      <option value="5">5×</option><option value="10">10×</option><option value="Infinity">∞</option>
+                    </select></label>
+                    <label>Pause<select id="loop-gap" aria-label="Pause between plays" title="Pause between plays">
+                      <option value="0">No gap</option><option value="1">1s gap</option><option value="2">2s gap</option>
+                      <option value="3">3s gap</option><option value="4">4s gap</option><option value="5">5s gap</option>
+                    </select></label>
+                    <label title="Continue to the next subtitle after the last repeat">
+                      <input type="checkbox" id="loop-next" /> Auto-next line
+                    </label>
+                  </div>
+                </div>
+              </div>
+              <span id="clip-info">
+                <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path d="m16 2 4 4-4 4M4 11V9a3 3 0 0 1 3-3h13m-12 8-4 4 4 4m12-9v2a3 3 0 0 1-3 3H4"/></svg>
+                <span id="loop-status" aria-live="polite"></span>
+                <span id="clip-prefs"></span>
+              </span>
+              <button id="loop-run" title="Start or stop practice (L)">Start</button>
+              <button id="loop-save" title="Save clip to Notes (S)" aria-label="Save clip" aria-pressed="false">
+                <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path d="M6 3.5h12a1 1 0 0 1 1 1V21l-7-4.5L5 21V4.5a1 1 0 0 1 1-1Z"/></svg>
+              </button>
+              <button id="loop-close" aria-label="Exit practice" title="Exit practice (Esc)">
+                <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path d="m6 6 12 12M18 6 6 18"/></svg>
+              </button>
             </div>
           </div>
         </div>

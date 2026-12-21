@@ -108,7 +108,7 @@ test('mid-roll advertisements preserve the original video clock and reject conte
   });
   expect(
     await request({ type: 'player:command', command: { action: 'seek', time: 100 } }),
-  ).toMatchObject({ ok: false, error: expect.stringContaining('广告') });
+  ).toMatchObject({ ok: false, error: expect.stringContaining('A YouTube ad is playing') });
   expect(await page.evaluate(() => (window as unknown as FixtureWindow).__clock.currentTime)).toBe(
     8,
   );

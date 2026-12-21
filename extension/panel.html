@@ -110,6 +110,10 @@
             <button id="engine-google" class="engine-tab" aria-selected="true">Default</button
             ><button id="engine-ai" class="engine-tab" aria-selected="false">AI</button>
           </div>
+          <div class="list-language" role="group" aria-label="Subtitle list language">
+            <button data-list-mode="original" aria-pressed="false">English</button
+            ><button data-list-mode="bilingual" aria-pressed="true">中英</button>
+          </div>
           <span class="translate-status" id="translate-status" hidden></span>
           <button
             id="settings-drawer-toggle"
@@ -123,33 +127,13 @@
           </button>
         </div>
         <div class="settings-drawer" id="settings-drawer" hidden>
-          <div class="drawer-field">
-            <label for="target-language">Translate into</label
-            ><select id="target-language">
-              <option value="简体中文">简体中文</option>
-              <option value="English">English</option>
-              <option value="日本語">日本語</option>
-              <option value="한국어">한국어</option>
-              <option value="Español">Español</option>
-              <option value="Français">Français</option>
-              <option value="Deutsch">Deutsch</option>
-              <option value="Português">Português</option>
-              <option value="العربية">العربية</option>
-              <option value="हिन्दी">हिन्दी</option>
-            </select>
-          </div>
-          <div class="drawer-field">
-            <label for="track-select">Source subtitles</label
-            ><select id="track-select" title="Source subtitle track">
-              <option value="">Choose automatically</option>
-            </select>
-          </div>
+          <div class="drawer-field" id="subtitle-languages">English → 简体中文</div>
           <div class="drawer-field">
             <label for="display-mode">List shows</label
             ><select id="display-mode">
-              <option value="bilingual">Bilingual</option>
-              <option value="original">Original only</option>
-              <option value="translated">Translation only</option>
+              <option value="bilingual">中英</option>
+              <option value="original">English</option>
+              <option value="translated">简体中文</option>
             </select>
           </div>
           <div class="drawer-field">
@@ -187,7 +171,8 @@
             id="search"
             aria-label="Search subtitles"
             placeholder="Search original or translation"
-          /><button id="clip-current" class="text-button" title="Save the line now playing to your notes">
+          /><button id="select-clip" class="text-button" aria-pressed="false" title="Select the first and last subtitle to loop" hidden>Select</button>
+          <button id="clip-current" class="text-button" title="Save the line now playing to your notes">
             Save note</button
           ><button id="follow-btn" class="text-button is-active" aria-pressed="true">
             Follow
@@ -200,7 +185,10 @@
             <p>The first read usually takes a few seconds.</p>
           </div>
         </div>
-        <div class="transcript-footer"><span id="caption-range"></span></div>
+        <div class="transcript-footer">
+          <div id="select-hint" class="select-hint" role="status" hidden></div>
+          <span id="caption-range"></span>
+        </div>
       </section>
       <section id="view-guide" class="view" role="tabpanel" aria-labelledby="tab-guide" hidden>
         <div class="view-tools">
@@ -454,7 +442,7 @@
       <header>
         <div>
           <p class="eyebrow">Connect your AI</p>
-          <h2 id="settings-title">Model and preferences</h2>
+          <h2 id="settings-title">AI connection</h2>
         </div>
         <button class="icon-button" data-close="settings-dialog" aria-label="Close settings">×</button>
       </header>
@@ -482,9 +470,7 @@
           <label for="provider">AI provider</label
           ><select id="provider" required></select>
           <p class="hint" id="provider-hint">The provider's official address is used automatically.</p>
-          <label for="model">Model</label
-          ><select id="model" required></select
-          ><label for="api-key">API Key</label
+          <label for="api-key">API Key</label
           ><input
             id="api-key"
             type="password"
@@ -493,6 +479,13 @@
             placeholder="Enter API key"
           />
           <p class="hint" id="key-status">The key is never shown on the video page.</p>
+          <div class="auto-model">
+            <span>Model</span><strong id="auto-model" role="status">Automatic</strong>
+          </div>
+          <p class="hint">
+            We test up to three models to find a match. Each test sends a short request
+            without subtitles and may incur a small charge.
+          </p>
           <label class="inline-check"
             ><input id="remember-key" type="checkbox" /> Remember the key on this computer</label
           >
@@ -504,10 +497,9 @@
         <div id="settings-error" class="form-error" role="alert" hidden></div>
         <div class="dialog-actions" id="byok-actions">
           <button type="button" class="text-button" id="clear-key">Clear key</button
-          ><button type="submit" class="button primary" id="save-settings">Save</button>
+          ><button type="submit" class="button primary" id="save-settings">Connect &amp; save</button>
         </div>
         <button type="button" class="button wide" id="test-connection">Test connection</button>
-        <p class="hint">The connection test sends one short request, which may cost a little.</p>
       </form>
       <div class="settings-cache">
         <span>Local study cache</span><button class="text-button" id="clear-cache">Clear cache</button>
@@ -538,6 +530,7 @@
       <div class="explain-panel-head">
         <span id="explain-panel-icon" class="explain-panel-icon" aria-hidden="true"></span
         ><span id="explain-panel-title">AI explanation</span>
+        <button id="explain-language" class="icon-button" hidden>中</button>
         <button id="explain-panel-clip" class="button small">Save note</button
         ><button id="explain-close" class="icon-button explain-close" aria-label="Close">✕</button>
       </div>

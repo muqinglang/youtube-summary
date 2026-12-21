@@ -108,6 +108,8 @@ export interface Glossary {
 export interface Clip {
   id: string;
   start: number;
+  /** Practice clips have a precise end. Ordinary notes keep just their timestamp. */
+  end?: number;
   text: string;
   translation: string;
   comment: string;
@@ -341,6 +343,7 @@ export type RuntimeRequest =
       type: 'learning:openVideo';
       videoId: string;
       start?: number;
+      end?: number;
       /** The panel tab to land on, for a link straight to a video's retellings. */
       view?: 'retell';
     }
@@ -349,6 +352,7 @@ export type RuntimeRequest =
   | { type: 'settings:save'; settings: Partial<Settings> }
   | { type: 'settings:clearKey' }
   | { type: 'ai:test' }
+  | { type: 'ai:selectModel'; provider: AiProvider; apiKey?: string }
   | { type: 'account:signIn' }
   | { type: 'account:signOut' }
   | { type: 'account:status' }

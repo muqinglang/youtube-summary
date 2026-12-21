@@ -1,4 +1,5 @@
 import { parsePlayerResponse, videoIdFromUrl } from './protocol';
+import { isEnglish, NO_ENGLISH_CAPTIONS } from '../shared/subtitle-language';
 
 export interface NativeSegment {
   timestamp: string;
@@ -166,13 +167,15 @@ export async function readNativeTranscript(
   }
   const metadata = parsePlayerResponse(response, videoId) || parsePlayerResponse(initial, videoId);
   if (!metadata) throw new Error('The video is not ready yet. Read the subtitles again shortly.');
-  const requested = metadata.tracks.find((track) => track.id === trackId);
-  if (trackId && (!requested || metadata.tracks.length !== 1)) {
-    throw new Error(
-      'Could not confirm the transcript matches the chosen track. Choose automatically and try again, or import subtitles in that language.',
-    );
-  }
-  const language = metadata.tracks.length === 1 ? metadata.tracks[0]!.language : 'auto';
+  // The native transcript drawer can silently default to another language. Only
+  // use it if every possible track is English and the requested track is unambiguous.
+  const [first] = metadata.tracks;
+  if (
+    !first ||
+    metadata.tracks.some((track) => !isEnglish(track.language)) ||
+    (trackId && (metadata.tracks.length !== 1 || first.id !== trackId))
+  ) throw new Error(NO_ENGLISH_CAPTIONS);
+  const language = first.language;
   if (!transcriptRows().length) {
     let button = nativeButton();
     if (!button) {

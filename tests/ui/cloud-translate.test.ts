@@ -63,6 +63,7 @@ describe('cloud translation', () => {
     expect(translations.c0).toBe('译:Line 0.');
     expect(translations.c39).toBe('译:Line 39.');
     expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetcher.mock.calls[0]?.[1]?.body))[0].slice(1)).toEqual(['en', 'zh-CN']);
   });
 
   it('sends markup-looking text as text, and brings it back as text', async () => {

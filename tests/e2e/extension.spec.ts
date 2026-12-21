@@ -161,12 +161,16 @@ test.beforeAll(async () => {
   context.on('console', (message) => {
     if (message.type() === 'error') diagnostics.push(message.text());
   });
-  // Google's free translate endpoint rate-limits a machine that runs this suite often. Refusing
-  // every request the same way keeps runs repeatable, and exercises the way out a viewer is
-  // offered when it happens: switching to AI subtitles.
-  await context.route('https://translate.googleapis.com/**', (route) =>
-    route.fulfill({ status: 429, body: '' }),
+  // Provide a dictionary entry but rate-limit subtitle translation to test switching to AI.
+  await context.route('https://dictionary.cambridge.org/**', (route) =>
+    route.fulfill({ contentType: 'text/html', body: '<title>Dictionary</title>' }),
   );
+  await context.route('https://translate.googleapis.com/**', (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.getAll('dt').includes('bd') && params.get('tl') === 'zh-CN')
+      return route.fulfill({ json: [[['核实']], [['verb', ['核实', '检查']]]] });
+    return route.fulfill({ status: 429, body: '' });
+  });
   const media = silentMedia();
   await context.route('https://www.youtube.com/**', async (route) => {
     const url = new URL(route.request().url());
@@ -350,7 +354,8 @@ test('independent learning page: source untouched, embedded playback, real API, 
   await learning.locator('#settings').click();
   await expect(panel.locator('input#base-url')).toHaveCount(0);
   await panel.locator('#provider').selectOption('openai');
-  await panel.locator('#model').selectOption('gpt-4.1-mini');
+  await expect(panel.locator('select#model')).toHaveCount(0);
+  await expect(panel.locator('#auto-model')).toHaveText('Automatic');
   await panel.locator('#api-key').fill('sidenote-test-key');
   await panel.locator('#remember-key').check();
   await panel.locator('#save-settings').click();
@@ -361,7 +366,7 @@ test('independent learning page: source untouched, embedded playback, real API, 
   await expect(panel.locator('#settings-error')).toContainText('Connected');
   await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
   expect(provider.calls.at(-1)).toMatchObject({
-    model: 'gpt-4.1-mini',
+    model: 'gpt-5.4-mini',
     authorization: 'Bearer sidenote-test-key',
     endpoint: 'https://api.openai.com/v1/chat/completions',
   });
@@ -380,15 +385,92 @@ test('independent learning page: source untouched, embedded playback, real API, 
   await expect(learning.locator('#translated')).toContainText('译文');
   await expect(learning.locator('#translated')).toContainText('Check evidence before deciding.');
   // The list's own mode leaves the caption under the video as it is.
-  await panel.locator('#display-mode').selectOption('original');
+  const english = panel.getByRole('button', { name: 'English', exact: true });
+  const both = panel.getByRole('button', { name: '中英', exact: true });
+  await english.click();
+  await expect(panel.locator('#display-mode')).toHaveValue('original');
+  await expect(english).toHaveAttribute('aria-pressed', 'true');
   await expect(panel.locator('.translation')).toHaveCount(0);
   await expect(learning.locator('#original')).toBeVisible();
   await expect(learning.locator('#translated')).toBeVisible();
   await panel.locator('#display-mode').selectOption('translated');
   await expect(panel.locator('.original')).toHaveCount(0);
+  await expect(english).toHaveAttribute('aria-pressed', 'false');
   await expect(learning.locator('#original')).toBeVisible();
-  await panel.locator('#display-mode').selectOption('bilingual');
+  await both.click();
   await expect(panel.locator('.translation')).toHaveCount(4);
+  await panel.locator('#settings-drawer-toggle').click();
+  await english.click();
+  await expect(panel.locator('.translation')).toHaveCount(0);
+  expect(await learning.evaluate(() => localStorage.getItem('sidenote:listMode'))).toBe('original');
+  // Changing languages before the first answer arrives must not lose the second request.
+  const toggle = panel.locator('#explain-language');
+  const meaning = panel.locator('#explain-panel-body .explain-meaning');
+  const actions = panel.locator('.word-actions');
+  // Capture the clipboard payload without replacing anything on the developer's clipboard.
+  await panel.locator('body').evaluate(() => {
+    navigator.clipboard.writeText = async (text) => {
+      document.body.dataset.copied = text;
+    };
+  });
+  const lookups = () =>
+    provider.calls.filter((call) => call.data.term).map((call) => call.data.language);
+  provider.setMode('hold');
+  try {
+    await panel.locator('[data-cue="2"] .original').click({ position: { x: 9, y: 10 } });
+    await expect(toggle).toHaveText('中');
+    await actions.getByRole('button', { name: 'Copy “Check”' }).click();
+    await expect(panel.locator('body')).toHaveAttribute('data-copied', 'Check');
+    await expect(actions.getByRole('link')).toHaveAttribute('href', /\/english\/direct\/\?q=Check$/);
+    await expect(panel.locator('.explain-source-translation')).toHaveCount(0);
+    await expect.poll(lookups).toEqual(['English']);
+    await toggle.click();
+    await expect(panel.locator('.word-gloss')).toHaveText('核实');
+    await expect(panel.locator('.explain-source-translation')).toContainText('译文');
+  } finally {
+    provider.setMode('normal');
+    provider.releaseHeld();
+  }
+  await expect(meaning).toHaveText('这里指仔细核实。');
+  await expect(toggle).toHaveText('EN');
+  await expect(panel.locator('.translation')).toHaveCount(0);
+  await toggle.click();
+  await expect(meaning).toContainText('Look carefully');
+  await expect(panel.locator('.word-gloss, .explain-source-translation')).toHaveCount(0);
+  await panel.locator('#explain-panel').screenshot({ path: testInfo.outputPath('word-actions.png') });
+  await toggle.click();
+  await expect(meaning).toHaveText('这里指仔细核实。');
+  expect(lookups()).toEqual(['English', '简体中文']);
+  await panel.locator('#explain-close').click();
+  await both.click();
+  await panel.locator('[data-cue="2"] .original').evaluate((line) => {
+    const text = line.firstChild!;
+    window.getSelection()?.setBaseAndExtent(text, 0, text, 'Check evidence'.length);
+    line.dispatchEvent(new MouseEvent('mouseup', { bubbles: true }));
+  });
+  await panel.locator('[data-explain]').click();
+  await expect(panel.locator('.word-name')).toHaveText('Check evidence');
+  await expect(meaning).toContainText('Look carefully');
+  await actions.getByRole('button', { name: 'Copy “Check evidence”' }).click();
+  await expect(panel.locator('body')).toHaveAttribute('data-copied', 'Check evidence');
+  await toggle.click();
+  await expect(meaning).toHaveText('这里指仔细核实。');
+  const opened = context.waitForEvent('page');
+  await actions.getByRole('link', { name: /Cambridge Dictionary/ }).click();
+  const dictionary = await opened;
+  await expect(dictionary).toHaveURL('https://dictionary.cambridge.org/search/english/direct/?q=Check+evidence');
+  expect(await dictionary.evaluate(() => window.opener)).toBeNull();
+  await dictionary.close();
+  await learning.bringToFront();
+  await panel.locator('#explain-close').click();
+  await panel.locator('[data-explain-cue="2"]').click();
+  await expect(actions).toHaveCount(0);
+  await expect(toggle).toHaveText('中');
+  await expect(meaning).toContainText('Look carefully');
+  await toggle.click();
+  await expect(meaning).toHaveText('这里指仔细核实。');
+  await panel.locator('#explain-close').click();
+  await openSubtitleSettings();
   // Every subtitle downloads in one file, each original paired with its own translation.
   await panel.locator('#export-open').click();
   await panel.getByRole('radio', { name: 'SRT' }).check();
@@ -591,24 +673,24 @@ test('independent learning page: source untouched, embedded playback, real API, 
 });
 
 // eslint-disable-next-line no-empty-pattern
-test('provider and model dropdowns use fixed official endpoints and matching native protocols', async ({}, testInfo) => {
+test('keys select compatible models using fixed official endpoints and native protocols', async ({}, testInfo) => {
   const presets = [
     {
       id: 'deepseek',
-      defaultModel: 'deepseek-v4-flash',
-      model: 'deepseek-v4-pro',
+      model: 'deepseek-v4-flash',
+      label: 'DeepSeek V4 Flash',
       endpoint: 'https://api.deepseek.com/chat/completions',
     },
     {
       id: 'anthropic',
-      defaultModel: 'claude-haiku-4-5-20251001',
-      model: 'claude-sonnet-5',
+      model: 'claude-haiku-4-5-20251001',
+      label: 'Claude Haiku 4.5',
       endpoint: 'https://api.anthropic.com/v1/messages',
     },
     {
       id: 'openai',
-      defaultModel: 'gpt-4.1-mini',
-      model: 'gpt-4.1-mini',
+      model: 'gpt-5.4-mini',
+      label: 'GPT-5.4 mini',
       endpoint: 'https://api.openai.com/v1/chat/completions',
     },
   ];
@@ -618,16 +700,15 @@ test('provider and model dropdowns use fixed official endpoints and matching nat
     await expect(panel.locator('#provider option')).toHaveCount(5);
     await panel.locator('#provider').selectOption(preset.id);
     await expect(panel.locator('#test-connection')).toBeDisabled();
-    await expect(panel.locator('#model')).toHaveValue(preset.defaultModel);
-    await expect(panel.locator('#model option')).toHaveCount(2);
-    await panel.locator('#model').selectOption(preset.model);
+    await expect(panel.locator('#auto-model')).toHaveText('Automatic');
+    await expect(panel.locator('#save-settings')).toBeDisabled();
     await panel.locator('#api-key').fill(`fixture-${preset.id}-key`);
     await expect(panel.locator('#test-connection')).toBeDisabled();
     await panel.locator('#save-settings').click();
     await expect(panel.locator('#settings-dialog')).not.toBeVisible();
     await learning.locator('#settings').click();
     await expect(panel.locator('#provider')).toHaveValue(preset.id);
-    await expect(panel.locator('#model')).toHaveValue(preset.model);
+    await expect(panel.locator('#auto-model')).toHaveText(preset.label);
     await expect(panel.locator('#api-key')).toHaveValue('');
     await expect(panel.locator('#test-connection')).toBeEnabled();
     await learning.screenshot({
@@ -651,7 +732,7 @@ test('provider and model dropdowns use fixed official endpoints and matching nat
         thinking: { type: 'disabled' },
         messages: [{ role: 'user', content: expect.any(String) }],
       });
-      expect(call?.body).not.toHaveProperty('temperature');
+      expect(call?.body).toHaveProperty('temperature');
       expect(call?.body).not.toHaveProperty('response_format');
     } else {
       expect(call?.authorization).toBe(`Bearer fixture-${preset.id}-key`);
@@ -674,6 +755,36 @@ test('provider and model dropdowns use fixed official endpoints and matching nat
   expect(browserErrors).toEqual([]);
 });
 
+test('an invalid replacement key and a stale probe never overwrite the saved connection', async () => {
+  await learning.locator('#settings').click();
+  const key = panel.locator('#api-key');
+  const save = panel.locator('#save-settings');
+  await key.fill('invalid-key');
+  await save.click();
+  await expect(panel.locator('#settings-error')).toContainText('rejected');
+  await expect(panel.locator('#settings-error')).not.toContainText('invalid-key');
+  provider.setMode('hold');
+  try {
+    await key.fill('unsaved-key');
+    await save.click();
+    await expect.poll(() => provider.held.size).toBe(1);
+    await expect(save).toBeDisabled();
+    await panel.locator('#provider').selectOption('deepseek');
+  } finally {
+    provider.setMode('normal');
+    provider.releaseHeld();
+  }
+  await expect(panel.locator('#auto-model')).toHaveText('Automatic');
+  await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
+  await learning.locator('#settings').click();
+  await expect(panel.locator('#provider')).toHaveValue('openai');
+  await expect(panel.locator('#auto-model')).toHaveText('GPT-5.4 mini');
+  await panel.locator('#test-connection').click();
+  await expect(panel.locator('#settings-error')).toContainText('Connected');
+  expect(provider.calls.at(-1)?.authorization).toBe('Bearer fixture-openai-key');
+  await panel.getByRole('button', { name: 'Close settings', exact: true }).click();
+});
+
 test('a delayed connection test cannot repeat or label a newly selected provider as connected', async () => {
   await learning.locator('#settings').click();
   await expect(panel.locator('#provider')).toHaveValue('openai');
@@ -689,7 +800,7 @@ test('a delayed connection test cannot repeat or label a newly selected provider
   await panel.locator('#provider').selectOption('deepseek');
   provider.releaseHeld();
   await expect.poll(() => provider.held.size).toBe(0);
-  await expect(panel.locator('#test-connection')).toHaveText('Save, then test this model');
+  await expect(panel.locator('#test-connection')).toBeHidden();
   await expect(panel.locator('#test-connection')).toBeDisabled();
   await expect(panel.locator('#settings-error')).toBeHidden();
   expect(provider.calls).toHaveLength(beforeCalls + 1);
@@ -936,20 +1047,44 @@ test('a starred video shows in the learning center, opens from there, and can be
   await expect(center.locator('#favorites .video-title')).toHaveText(VIDEO_TITLE);
   await expect(center.locator('#favorites-badge')).toHaveText('1');
 
-  // The YouTube tab for this video is still open, so the center reuses it rather than opening
-  // another. (A brand-new tab cannot be tested here: its first load escapes the network mock.)
+  // Cold start: neither a watch tab nor a cached transcript can supply the lesson.
   await learning.close();
+  await source.close();
+  await center.evaluate((id) => chrome.storage.session.remove([
+    'learning-session:' + id, 'learning-transcript:' + id,
+  ]), VIDEO_ID);
   const pagesBefore = context.pages().length;
+  const requestsBefore = captionRequests.length;
+  const opened = context.waitForEvent('page');
   await center.locator('.video-open').click();
-  await expect
-    .poll(() => learningPages().length, { timeout: 30_000 })
-    .toBe(1);
-  learning = learningPages()[0]!;
+  learning = await opened;
+  await expect(learning).toHaveURL(/\/learn\.html\?source=embed&videoId=TESTVIDEO01&start=0$/);
   expect(context.pages().length).toBe(pagesBefore + 1);
   panel = learning.frameLocator('#study-panel');
   embed = learning.frameLocator('#player');
   await expect(learning.locator('#lesson-title')).toHaveText(VIDEO_TITLE);
   await expect(learning.locator('#favorite')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
+  await expect(panel.locator('.cue')).toHaveCount(4);
+  expect(captionRequests.length).toBeGreaterThan(requestsBefore);
+  expect(new URL(captionRequests[requestsBefore]!).searchParams.get('lang')).toBe('en-US');
+  await expect(panel.locator('[data-list-mode="original"]')).toHaveText('English');
+  await expect(panel.locator('[data-list-mode="bilingual"]')).toHaveText('中英');
+  await expect(panel.locator('#subtitle-languages')).toHaveText('English → 简体中文');
+  // A previous build may have saved Arabic under this same video's default track.
+  await learning.evaluate((id) => chrome.storage.session.set({
+    ['learning-transcript:' + id]: {
+      transcript: { videoId: id, language: 'ar', source: 'youtube', coverage: 'complete',
+        cues: [{ id: 'old', start: 0, end: 4, text: 'الاستماع' }] },
+    },
+  }), VIDEO_ID);
+  await learning.reload();
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
+  await expect(panel.locator('.cue')).toHaveCount(4);
+  await expect(panel.locator('[data-cue="0"]')).toContainText('Start with a clear question.');
+  expect(captionRequests.slice(requestsBefore).every((raw) =>
+    new URL(raw).searchParams.get('lang') === 'en-US')).toBe(true);
+  expect(context.pages().length).toBe(pagesBefore + 1);
 
   await center.bringToFront();
   await center.locator('.video-card .text-btn', { hasText: 'Unstar' }).click();
@@ -961,10 +1096,12 @@ test('a starred video shows in the learning center, opens from there, and can be
   await expect(center.locator('#favorites-empty')).toBeVisible();
   // The learning page's star follows a change made elsewhere only on its next load.
   await center.close();
+  source = await context.newPage();
+  await source.goto(VIDEO_URL);
   expect(browserErrors).toEqual([]);
 });
 
-// Last on purpose: this one closes and reopens the learning page, and the tests above share it.
+// This one closes and reopens the learning page after the tests above share it.
 test('a note survives closing the learning page, and shows under its own video again', async () => {
   // The test before this one leaves the settings dialog open over the panel; start from a clean page.
   await learning.close();
@@ -1054,4 +1191,388 @@ test('a note survives closing the learning page, and shows under its own video a
   await panel.locator('#notes-clear').click();
   await expect(panel.locator('.clip-card')).toHaveCount(0);
   expect(browserErrors).toEqual([]);
+});
+
+// eslint-disable-next-line no-empty-pattern
+test('listening practice loops, saves and restores a precise range without touching the source', async ({}, testInfo) => {
+  await expect(embed.locator('video')).toHaveAttribute('data-connected', 'true');
+  await panel.locator('#tab-transcript').click();
+  const cut = panel.locator('[data-cut="1"]');
+  await expect(learning.locator('#loop-toggle')).toHaveCount(0);
+  await cut.hover();
+  await expect(cut.locator('svg')).toBeVisible();
+  await cut.click();
+  await expect(panel.locator('[data-cue="1"] .cue-number')).toHaveText('A');
+  await expect(panel.locator('[data-cue="1"]')).toHaveCSS('cursor', 'pointer');
+  await expect(panel.locator('[data-cue="2"] .original')).toHaveCSS('cursor', 'pointer');
+  await expect(learning.locator('#loop-tools')).toBeHidden();
+  await expect(learning.locator('#play')).toHaveAttribute('data-paused', 'true');
+  await panel.locator('[data-cut="2"]').click();
+  await expect(learning.locator('#clip-range')).toHaveText('0:10.0 – 0:35.0');
+  await expect(panel.locator('[data-cue="2"] .cue-number')).toHaveText('B');
+  await expect(learning.locator('#loop-status')).toHaveText('1/3');
+  await expect(learning.locator('#play')).toHaveAttribute('data-paused', 'false');
+  await panel.locator('[data-cut="2"]').click();
+  await expect(learning.locator('#loop-tools')).toBeHidden();
+  await expect(panel.locator('.cue.in-clip')).toHaveCount(0);
+  await expect(learning.locator('#play')).toHaveAttribute('data-paused', 'true');
+  await cut.click();
+  await cut.click();
+  await expect(learning.locator('#loop-menu')).toBeHidden();
+  await expect(learning.locator('#clip-range')).toHaveText('0:10.0 – 0:20.0');
+  await expect(learning.locator('#loop-run')).toHaveText('Stop');
+  await learning.locator('#loop-run').click();
+  await expect(learning.locator('#loop-run')).toHaveText('Start');
+  await expect
+    .poll(() => embed.locator('video').evaluate((video) => (video as HTMLVideoElement).paused))
+    .toBe(true);
+  await learning
+    .locator('.playback')
+    .screenshot({ path: testInfo.outputPath('clip-controls.png') });
+  await panel
+    .locator('#transcript-list')
+    .screenshot({ path: testInfo.outputPath('clip-actions.png') });
+  await learning.locator('#loop-edit').click();
+  await expect(learning.locator('#loop-menu')).toBeVisible();
+  await learning.screenshot({ path: testInfo.outputPath('clip-settings.png') });
+  await panel.locator('[data-loop="1"]').click();
+  await expect(learning.locator('#loop-menu')).toBeHidden();
+  await expect(learning.locator('#loop-status')).toHaveText('1/3');
+  await expect(learning.locator('#mark-a time')).toHaveText('0:10.0');
+  await expect(learning.locator('#mark-b time')).toHaveText('0:20.0');
+  const media = embed.locator('video');
+  await expect
+    .poll(() => media.evaluate((video) => !(video as HTMLVideoElement).paused))
+    .toBe(true);
+  const jump = (at: number) =>
+    media.evaluate((video, t) => {
+      (video as HTMLVideoElement).currentTime = t;
+    }, at);
+  await jump(20.1);
+  await expect(learning.locator('#loop-status')).toHaveText('2/3');
+  await expect
+    .poll(() => media.evaluate((video) => (video as HTMLVideoElement).currentTime))
+    .toBeLessThan(12);
+  await learning.locator('#loop-run').click();
+  await panel.locator('#select-clip').click();
+  await panel.locator('[data-cue="2"] .original').click();
+  await panel.locator('[data-cue="1"] .original').click();
+  await expect(panel.locator('.cue.in-clip')).toHaveCount(2);
+  await expect(learning.locator('#mark-b time')).toHaveText('0:35.0');
+  await learning.locator('#loop-edit').click();
+  await learning.locator('[data-trim="b"][data-step="-1"]').click();
+  await expect(learning.locator('#mark-b time')).toHaveText('0:34.9');
+  const bookmark = learning.locator('#loop-save');
+  await bookmark.click();
+  await expect(panel.locator('#notes-badge')).toHaveText('1');
+  await expect(bookmark).toHaveAttribute('data-saved', 'true');
+  await learning.screenshot({ path: testInfo.outputPath('listening-practice.png') });
+  for (const width of [1024, 880, 390]) {
+    await learning.setViewportSize({ width, height: 800 });
+    const fits = await learning.locator('.screen').evaluate((el) => {
+      const box = el.getBoundingClientRect();
+      return [...el.querySelectorAll('.playback button, .playback select, #timeline')].every(
+        (child) => {
+          const rect = child.getBoundingClientRect();
+          return (
+            !rect.width ||
+            (rect.left >= box.left && rect.right <= box.right && rect.bottom <= box.bottom)
+          );
+        },
+      );
+    });
+    expect(fits, 'Practice controls fit at ' + width).toBe(true);
+  }
+  await learning.setViewportSize({ width: 1440, height: 1000 });
+  await panel.locator('#tab-notes').click();
+  await expect(panel.locator('.clip-text')).toContainText(
+    'Keep important examples. Check evidence',
+  );
+  await panel.locator('[data-play-clip]').click();
+  await expect(learning.locator('#loop-run')).toHaveText('Stop');
+  await expect(bookmark).toHaveAccessibleName('Remove clip bookmark');
+  await bookmark.click();
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+  await expect(bookmark).toHaveAttribute('data-saved', 'false');
+  await expect(panel.locator('#notes-badge')).toHaveText('');
+  await expect(panel.locator('.clip-card')).toHaveCount(0);
+  await expect(learning.locator('#loop-run')).toHaveText('Stop');
+  await expect(learning.locator('#clip-range')).toHaveText('0:10.0 – 0:34.9');
+  await bookmark.click();
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('[data-play-clip]')).toHaveCount(1);
+  await learning.locator('#loop-close').click();
+  const center = await context.newPage();
+  await center.goto(new URL('center.html#notes', learning.url()).href);
+  await center.locator('#clips-only').check();
+  await center.locator('.note-time[data-end="34.9"]').click();
+  await expect.poll(() => learning.url()).toContain('end=34.9');
+  await expect(learning.locator('#mark-a time')).toHaveText('0:10.0');
+  await expect(learning.locator('#mark-b time')).toHaveText('0:34.9');
+  await expect(learning.locator('#loop-run')).toHaveText('Start');
+  await center.close();
+  await learning.bringToFront();
+  await expect(panel.locator('#source-state')).toHaveText('Subtitles loaded');
+  await panel.locator('#tab-notes').click();
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'true');
+  await panel.locator('.clip-comment-open').click();
+  await panel.locator('.note-comment').fill('Practise this phrase');
+  await bookmark.click();
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.locator('[data-play-clip]')).toHaveCount(0);
+  await expect(panel.locator('.clip-comment-open')).toHaveText('Practise this phrase');
+  await panel.locator('#explain-close').click();
+  // A failed write must not leave a filled bookmark or an unsaved card on screen.
+  await panel.locator('body').evaluate(() => {
+    const local = chrome.storage.local;
+    const set = local.set.bind(local);
+    local.set = ((values: Record<string, unknown>) => {
+      if (Object.keys(values).some((name) => name.startsWith('notes:') && name !== 'notes:index')) {
+        local.set = set;
+        throw new Error('Simulated storage limit');
+      }
+      return set(values);
+    }) as typeof local.set;
+  });
+  await bookmark.click();
+  await expect(panel.locator('#notice')).toContainText('Simulated storage limit');
+  await expect(bookmark).toHaveAttribute('aria-pressed', 'false');
+  await expect(panel.locator('.clip-card')).toHaveCount(1);
+  await bookmark.click();
+  await expect(panel.locator('.clip-card')).toHaveCount(2);
+  await bookmark.click();
+  await expect(panel.locator('.clip-card')).toHaveCount(1);
+  await expect(panel.locator('.clip-comment-open')).toHaveText('Practise this phrase');
+  await learning.locator('#loop-close').click();
+  await panel.locator('#tab-transcript').click();
+  await cut.click();
+  await expect(panel.locator('#select-clip')).toHaveAttribute('aria-pressed', 'true');
+  await cut.press('r');
+  await expect(learning.locator('#loop-run')).toHaveText('Stop');
+  await expect(panel.locator('#select-clip')).toHaveAttribute('aria-pressed', 'false');
+  await learning.locator('#loop-close').click();
+  expect(browserErrors).toEqual([]);
+});
+
+test('scrolling pauses subtitle follow briefly and explicit opt-out survives tab changes', async () => {
+  await expect(embed.locator('video')).toHaveAttribute('data-connected', 'true');
+  await panel.locator('#tab-transcript').click();
+  const time = (n: number) => '00:00:' + String(n).padStart(2, '0') + ',000';
+  const content = Array.from(
+    { length: 44 },
+    (_, n) => `${n + 1}\n${time(n)} --> ${time(n + 1)}\nThis is practice line ${n}.\n`,
+  ).join('\n');
+  await panel
+    .locator('#subtitle-file')
+    .setInputFiles({ name: 'many.srt', mimeType: 'text/plain', buffer: Buffer.from(content) });
+  await expect(panel.locator('.cue')).toHaveCount(44);
+  const follow = panel.locator('#follow-btn');
+  const list = panel.locator('#transcript-list');
+  await learning.locator('#play').click();
+  await expect
+    .poll(() => embed.locator('video').evaluate((video) => (video as HTMLVideoElement).paused))
+    .toBe(false);
+  await list.evaluate((el) => {
+    el.dispatchEvent(new WheelEvent('wheel', { deltaY: 1000 }));
+    el.scrollTop = el.scrollHeight;
+  });
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(() =>
+      list.evaluate((el) => {
+        const active = el.querySelector('.cue.active')?.getBoundingClientRect();
+        const parent = el.getBoundingClientRect();
+        return !!active && active.top >= parent.top && active.bottom <= parent.bottom;
+      }),
+    )
+    .toBe(true);
+  await follow.click();
+  await panel.locator('#tab-chat').click();
+  await panel.locator('#tab-transcript').click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await follow.click();
+  await learning.locator('#play').click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  await expect
+    .poll(() => embed.locator('video').evaluate((video) => (video as HTMLVideoElement).paused))
+    .toBe(true);
+  await list.dispatchEvent('wheel', { deltaY: -100 });
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await learning.locator('#play').click();
+  await expect(follow).toHaveAttribute('aria-pressed', 'true', { timeout: 2000 });
+  await panel.locator('#search').fill('line 1');
+  await expect(follow).toHaveAttribute('aria-pressed', 'false');
+  await learning.locator('#play').click();
+  await panel.locator('#search').fill('');
+  await expect(follow).toHaveAttribute('aria-pressed', 'true');
+  expect(browserErrors).toEqual([]);
+});
+
+test('scissors keep ordinary and embedded playback inside the trimmed clip', async () => {
+  const media = embed.locator('video');
+  const status = learning.locator('#loop-status');
+  const play = learning.locator('#play');
+  await expect(media).toHaveAttribute('data-connected', 'true');
+  await panel.locator('#tab-transcript').click();
+  await panel.locator('#subtitle-file').setInputFiles({
+    name: 'clip.srt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      '1\n00:00:06,000 --> 00:00:07,500\nPractice this.\n\n2\n00:00:07,500 --> 00:00:16,000\nDo not continue here.\n',
+    ),
+  });
+  await expect(panel.locator('.cue')).toHaveCount(2);
+  await panel.locator('[data-cut="0"]').click();
+  await panel.locator('[data-cut="0"]').click();
+  await learning.locator('#loop-edit').click();
+  await learning.locator('#loop-count').selectOption('3');
+  await learning.locator('#loop-gap').selectOption('0');
+  await learning.locator('#loop-next').uncheck();
+  await learning.locator('[data-trim="a"][data-step="1"]').click();
+  await learning.locator('#loop-edit').click();
+  await expect(learning.locator('#clip-range')).toHaveText('0:06.1 – 0:07.5');
+  await play.click();
+  await expect(status).toHaveText('1/3', { timeout: 1200 });
+  await expect(status).toHaveText('2/3');
+  await learning.locator('#backward').click();
+  await expect
+    .poll(() => media.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThanOrEqual(6);
+  await expect(status).toHaveText('3/3');
+  await expect(status).toHaveText('Done');
+  await expect
+    .poll(() => media.evaluate((v: HTMLVideoElement) => v.paused && v.currentTime <= 7.5))
+    .toBe(true);
+  await expect(panel.locator('.cue.active')).toContainText('Practice this.');
+
+  // Native play (including YouTube's own keyboard shortcuts) bypasses our toolbar.
+  await media.evaluate((v: HTMLVideoElement) => v.play());
+  await expect(status).toHaveText('1/3');
+  await expect(status).toHaveText('2/3');
+  await learning.locator('#loop-run').click();
+  await expect(play).toHaveAttribute('data-paused', 'true');
+  await media.evaluate((v: HTMLVideoElement) => v.play());
+  await expect(status).toHaveText('1/3');
+  await learning.locator('#loop-close').click();
+  await expect(play).toHaveAttribute('data-paused', 'true');
+  await play.click();
+  await expect
+    .poll(() => media.evaluate((v: HTMLVideoElement) => v.currentTime))
+    .toBeGreaterThan(7.6);
+  await play.click();
+  expect(browserErrors).toEqual([]);
+});
+
+test('practice advances from a timed gap and holds the spoken line until playback resumes', async () => {
+  await expect(embed.locator('video')).toHaveAttribute('data-connected', 'true');
+  await panel.locator('#tab-transcript').click();
+  await panel.locator('#subtitle-file').setInputFiles({
+    name: 'shadow.srt',
+    mimeType: 'text/plain',
+    buffer: Buffer.from(
+      '1\n00:00:01,000 --> 00:00:02,000\nOne.\n\n2\n00:00:02,000 --> 00:00:03,000\nTwo.\n',
+    ),
+  });
+  await expect(panel.locator('.cue')).toHaveCount(2);
+  await panel.locator('[data-loop="0"]').click();
+  await learning.locator('#loop-run').click();
+  await learning.locator('#loop-edit').click();
+  await learning.locator('#loop-count').selectOption('1');
+  await learning.locator('#loop-gap').selectOption('1');
+  await learning.locator('#loop-next').check();
+  await panel.locator('[data-loop="0"]').click();
+  await expect(learning.locator('#loop-status')).toContainText('Wait');
+  await expect(panel.locator('.cue.active')).toContainText('One.');
+  await expect(learning.locator('#loop-status')).toHaveText('Done');
+  await expect(learning.locator('#mark-a time')).toHaveText('0:02.0');
+  await expect(panel.locator('.cue.active')).toContainText('Two.');
+  await expect
+    .poll(() => embed.locator('video').evaluate((video) => (video as HTMLVideoElement).paused))
+    .toBe(true);
+  await learning.locator('#loop-close').click();
+  expect(browserErrors).toEqual([]);
+});
+
+test('a video with only Arabic captions offers English import without fetching the Arabic track', async () => {
+  const page = await context.newPage();
+  const before = captionRequests.length;
+  try {
+    await page.route('https://www.youtube.com/embed/**', (route) =>
+      route.fulfill({ contentType: 'text/html', body: youtubeEmbedFixture(false) }),
+    );
+    await page.goto(new URL('learn.html?source=embed&videoId=ONLYARABIC1', learning.url()).href);
+    const drawer = page.frameLocator('#study-panel');
+    await expect(drawer.locator('#transcript-list')).toContainText('No English subtitles available');
+    await expect(drawer.locator('.cue')).toHaveCount(0);
+    expect(captionRequests).toHaveLength(before);
+    await drawer.locator('#subtitle-file').setInputFiles({
+      name: 'english.srt', mimeType: 'text/plain', buffer: Buffer.from(IMPORTED_SRT),
+    });
+    await expect(drawer.locator('.cue')).toHaveCount(2);
+    await expect(drawer.locator('[data-list-mode="original"]')).toHaveText('English');
+  } finally {
+    await page.close();
+  }
+});
+
+// eslint-disable-next-line no-empty-pattern
+test('study captions follow, translate and loop a whole sentence across rolling windows', async ({}, testInfo) => {
+  const page = await context.newPage();
+  const sentence = "Celebrities announcing that they're taking a break from social media by taking a selfie and posting it to social media.";
+  const translation = '名人拍了一张自拍照发到社交媒体上，宣布自己要暂时离开社交媒体。';
+  const lines = [
+    ">> Celebrities announcing that they're",
+    'taking a break from social media by',
+    'taking a selfie and posting it to social',
+    "media. It's insane.",
+    ">> I love the phrase. You're like a blank",
+    'canvas. You can take in experiences from',
+    'your own person.',
+  ];
+  try {
+    await page.route('https://www.youtube.com/api/timedtext*', (route) =>
+      route.fulfill({ json: { events: lines.map((utf8, i) => ({
+        tStartMs: i * 2000, dDurationMs: 4000, segs: [{ utf8 }],
+      })) } }),
+    );
+    await page.route('https://translate-pa.googleapis.com/**', (route) => {
+      const texts = route.request().postDataJSON()[0][0] as string[];
+      return route.fulfill({ json: [texts.map((text) => text === sentence ? translation : '译文')] });
+    });
+    await page.setViewportSize({ width: 1890, height: 880 });
+    await page.goto(new URL('learn.html?source=embed&videoId=STUDYTEST01&start=5', learning.url()).href);
+    const drawer = page.frameLocator('#study-panel');
+    await drawer.locator('#tab-transcript').click();
+    await drawer.locator('#engine-google').click();
+    await expect(drawer.locator('.cue')).toHaveCount(5);
+    await expect(drawer.locator('.cue.active .original')).toHaveText(sentence);
+    await expect(drawer.locator('[data-cue="3"] .original')).toHaveText("You're like a blank canvas.");
+    await expect(page.locator('#original')).toHaveText(sentence);
+    await expect(page.locator('#translated')).toHaveText(translation);
+    await expect(page.frameLocator('#player').locator('#native-captions')).toBeHidden();
+    await page.screenshot({ path: testInfo.outputPath('study-sentences.png') });
+    const player = await page.locator('.player-wrap').boundingBox();
+    expect(player!.height).toBeLessThan(550);
+    for (const width of [1366, 1024, 390]) {
+      await page.setViewportSize({ width, height: 768 });
+      await expect(page.locator('#original')).toHaveText(sentence);
+      await expect(page.locator('#translated')).toHaveText(translation);
+      await expect.poll(() => page.locator('#subtitles p').evaluateAll((rows) =>
+        rows.every((row) => row.scrollHeight <= row.clientHeight + 1),
+      )).toBe(true);
+    }
+    await page.setViewportSize({ width: 1890, height: 880 });
+    await page.frameLocator('#player').locator('video').evaluate((v: HTMLVideoElement) => {
+      v.currentTime = 7.5;
+    });
+    await expect(page.locator('#original')).toHaveText("It's insane.");
+    await expect(drawer.locator('.cue.active .original')).toHaveText("It's insane.");
+    expect(await page.locator('.player-wrap').boundingBox()).toEqual(player);
+    await drawer.locator('[data-loop="0"]').click();
+    await expect(page.locator('#clip-range')).toHaveText('0:00.0 – 0:06.7');
+    await expect(page.locator('#original')).toHaveText(sentence);
+  } finally {
+    await page.close();
+  }
 });

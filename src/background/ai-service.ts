@@ -721,6 +721,7 @@ Open with the answer itself, then only the detail that supports it. Keep it shor
 export async function testConnection(
   settings: Settings,
   signal: AbortSignal,
+  probe = false,
 ): Promise<{ message: string }> {
   const client = new AiClient(settings);
   await client.json(
@@ -728,6 +729,7 @@ export async function testConnection(
     { message: 'Connection test' },
     z.object({ ok: z.literal(true) }),
     signal,
+    probe ? { probe: true, maxTokens: 256, timeoutMs: 10_000 } : {},
   );
   return { message: 'Connected. The model supports the JSON format needed.' };
 }

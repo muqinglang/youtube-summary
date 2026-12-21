@@ -1,5 +1,6 @@
 import { parseTranscript } from '../core/transcript';
 import type { Transcript } from '../shared/types';
+import { isEnglish } from '../shared/subtitle-language';
 
 /**
  * YouTube withholds most automatic captions from any request without a proof-of-origin token that
@@ -40,7 +41,7 @@ export function observedCaption(raw: string): ObservedCaption | undefined {
     !['www.youtube.com', 'm.youtube.com'].includes(url.hostname) ||
     url.pathname !== '/api/timedtext' ||
     !/^[\w-]{11}$/.test(videoId) ||
-    !/^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/i.test(language) ||
+    !isEnglish(language) ||
     // Without the token the page can fetch the URL itself, and does; a translation is not the track.
     !url.searchParams.get('pot') ||
     url.searchParams.has('tlang')
@@ -103,6 +104,7 @@ export async function transcriptFromObserved(
     .filter(
       (entry) =>
         entry.videoId === videoId &&
+        isEnglish(entry.language) &&
         !tried.has(entry.url) &&
         (!wanted ||
           (entry.automatic === (wanted[1] === 'a') &&

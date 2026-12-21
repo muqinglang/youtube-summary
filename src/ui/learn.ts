@@ -1,20 +1,28 @@
 import '../shared/zod-setup';
 import { formatTime } from '../core/transcript';
 import { videoInfoSchema } from '../content/protocol';
+import { isEnglish, NO_ENGLISH_CAPTIONS } from '../shared/subtitle-language';
 import type { LearningPreferences, RuntimeRequest, Transcript, VideoInfo } from '../shared/types';
 import { element as $, errorMessage } from './dom';
-import { isSaved, setFavorite, syncFavorites } from './favorites';
+import { isSaved, readFavorites, setFavorite, syncFavorites } from './favorites';
+import { EmbeddedSource } from './embedded-source';
 import { accountCloud } from './notes';
 import { send } from './runtime';
 import { YoutubePlayer } from './youtube-player';
+import { practiceKey, validSegment } from './practice';
+import { practiceControls, type PublishRange } from './practice-controls';
 
 const params = new URLSearchParams(location.search);
 const videoId = params.get('videoId') || '';
-const sourceTabId = params.has('tabId') ? Number(params.get('tabId')) : NaN;
+const direct = params.get('source') === 'embed' && !params.has('tabId');
+// Workspace commands stay inside the page. Direct links have no source tab to message.
+const sourceTabId = direct ? 0 : params.has('tabId') ? Number(params.get('tabId')) : NaN;
+let embeddedSource: EmbeddedSource | undefined;
 const start = Math.max(0, Math.min(604800, Number(params.get('start')) || 0));
 const panel = $<HTMLIFrameElement>('#study-panel');
 let video: VideoInfo;
 let player: YoutubePlayer;
+let loops: ReturnType<typeof practiceControls>;
 let loadingMetadata: Promise<void>;
 let sourcePoll = 0;
 let fetchingMetadata = false;
@@ -69,6 +77,7 @@ function closeMenus(except?: string) {
     ['#speed-menu', '#speed-toggle'],
     ['#volume-menu', '#volume-toggle'],
     ['#captions-menu', '#captions-toggle'],
+    ['#loop-menu', '#loop-edit'],
   ]) {
     if (menu === except) continue;
     $(menu!).hidden = true;
@@ -103,13 +112,17 @@ function error(message: string) {
 }
 function publishVideo() {
   if (!video) return;
-  panel.contentWindow?.postMessage({ type: 'sidenote:learning-video', video }, location.origin);
-  $('#clock').textContent = `${formatTime(video.currentTime)} / ${formatTime(video.duration)}`;
+  const currentTime = loops?.practice.captionTime(video) ?? video.currentTime;
+  panel.contentWindow?.postMessage({ type: 'sidenote:learning-video', video: {...video, currentTime} }, location.origin);
+  $('#elapsed').textContent = formatTime(video.currentTime);
+  $('#duration').textContent = formatTime(video.duration);
   $<HTMLInputElement>('#timeline').max = String(Math.max(1, video.duration));
   if (timelinePointerId === undefined)
     $<HTMLInputElement>('#timeline').value = String(video.currentTime);
   paintTimeline();
-  $('#play').textContent = video.paused ? '▶' : 'Ⅱ';
+  loops?.paintRegion();
+  $('#play').dataset.paused = String(video.paused);
+  $('#play').title = video.paused ? 'Play' : 'Pause';
   paintCaption();
 }
 /** The played portion is drawn by the track gradient, so the fill ratio has to reach CSS. */
@@ -125,8 +138,18 @@ function paintTimeline() {
  * with what it follows. Measured against the row itself, so it holds for any script, font and width.
  */
 function paginate(row: HTMLElement, text: string): string[] {
+  row.style.removeProperty('font-size');
   // A hidden row has no box to measure against; it is cut again once it has one.
   if (!text || !row.clientHeight) return [text];
+  row.textContent = text;
+  if (row.scrollHeight <= row.clientHeight + 1) return [text];
+  // Prefer a slightly smaller whole sentence to a page turn for the last few words.
+  const size = parseFloat(getComputedStyle(row).fontSize);
+  for (const scale of [0.94, 0.88]) {
+    row.style.fontSize = Math.max(15, size * scale) + 'px';
+    if (row.scrollHeight <= row.clientHeight + 1) return [text];
+  }
+  row.style.removeProperty('font-size');
   const pieces: string[] = [];
   let piece = '';
   for (const { segment, isWordLike } of words.segment(text)) {
@@ -151,11 +174,7 @@ function pieceAt(pieces: string[], progress: number): string {
   return pieces[pieces.length - 1] ?? '';
 }
 
-/**
- * The rows keep a fixed height so the player above never moves, which means a cue longer than its
- * row cannot simply wrap. It is shown a piece at a time instead, following how far into the cue
- * playback is: roughly where the speaker is in the sentence.
- */
+/** Only unusually long cues need to advance through multiple pages while playing. */
 function paintCaption() {
   if (!caption) return;
   const original = $('#original');
@@ -189,23 +208,54 @@ async function refreshMetadata() {
   if (fetchingMetadata) return;
   fetchingMetadata = true;
   try {
-    const next = await send<VideoInfo>({ type: 'video:get', tabId: sourceTabId });
-    if (next.id === videoId) mergeMetadata(videoInfoSchema.parse(next));
+    if (embeddedSource) {
+      const next = await embeddedSource.metadata();
+      if (player.matchesVideo) {
+        mergeMetadata({
+          ...next,
+          url: video.url,
+          title: next.title || video.title,
+          author: next.author || video.author,
+          duration: next.duration || video.duration,
+          tracks: next.tracks.length ? next.tracks : video.tracks,
+        });
+      }
+    } else {
+      const next = await send<VideoInfo>({ type: 'video:get', tabId: sourceTabId });
+      if (next.id === videoId) mergeMetadata(videoInfoSchema.parse(next));
+    }
   } catch {
     /* The original tab may be closed after its transcript has been read. */
   } finally {
     fetchingMetadata = false;
   }
 }
+const publishRange: PublishRange = (range, action) => {
+  panel.contentWindow?.postMessage({ type: 'sidenote:practice-range', range, action }, location.origin);
+};
+
 async function request(request: RuntimeRequest): Promise<unknown> {
   await loadingMetadata;
-  if (request.type === 'video:get') return video;
+  if (request.type === 'video:get') {
+    // A clip opened from Notes can be ready before the study panel starts listening.
+    if (loops.practice.range) publishRange(loops.practice.range);
+    return video;
+  }
   if (request.type === 'transcript:get') {
     const requestId = ++transcriptRequestId;
+    if (
+      embeddedSource &&
+      requestId === 1 &&
+      savedTranscript?.transcript.cues.length &&
+      savedTranscript.trackId === request.trackId
+    ) return savedTranscript.transcript;
     try {
-      const transcript = await send<Transcript>({ ...request, tabId: sourceTabId, videoId });
-      if (transcript.videoId !== videoId)
+      const transcript = embeddedSource
+        ? await embeddedSource.transcript(request.trackId)
+        : await send<Transcript>({ ...request, tabId: sourceTabId, videoId });
+      if (transcript.videoId !== videoId || !player.matchesVideo)
         throw new Error('The original tab moved to another video. Go back to this one and reload.');
+      if (!isEnglish(transcript.language)) throw new Error(NO_ENGLISH_CAPTIONS);
       if (requestId === transcriptRequestId) {
         savedTranscript = { trackId: request.trackId, transcript };
         if (JSON.stringify(transcript).length < 1_500_000) {
@@ -225,16 +275,19 @@ async function request(request: RuntimeRequest): Promise<unknown> {
   if (request.type !== 'player:command') throw new Error('The study page does not support this.');
   const command = request.command;
   if (command.action === 'seek') {
-    player.seek(command.time);
-    video.currentTime = Math.min(command.time, video.duration || command.time);
+    const target = loops.practice.seekTarget(command.time);
+    player.seek(target);
+    video.currentTime = Math.min(target, video.duration || target);
     publishVideo();
-  } else if (command.action === 'togglePlay') player.toggle();
-  else if (command.action === 'pause') player.pause();
+  } else if (command.action === 'togglePlay') loops.togglePlay();
+  else if (command.action === 'pause') {
+    if (loops.practice.phase === 'gap') loops.interrupt();
+    player.pause();
+  }
   else if (command.action === 'speed') player.speed(command.speed);
   else if (command.action === 'overlay') {
     const visible = command.visible && player.matchesVideo;
-    // The rows are reserved by mode, not by content: an empty row still holds its height, so a
-    // pending translation or a gap between cues cannot resize the block under the player.
+    // The mode reserves space even during gaps and while a translation is pending.
     const box = $('#subtitles');
     box.dataset.mode = command.mode;
     box.dataset.enabled = String(command.enabled && player.matchesVideo);
@@ -317,13 +370,16 @@ async function initialize() {
   const metadata = videoInfoSchema.safeParse(session?.video);
   if (metadata.success && metadata.data.id === videoId) mergeMetadata(metadata.data);
   const previous = stored[`learning-transcript:${videoId}`] as typeof savedTranscript;
-  if (previous?.transcript?.videoId === videoId && Array.isArray(previous.transcript.cues))
+  if (previous?.transcript?.videoId === videoId && isEnglish(previous.transcript.language) &&
+      Array.isArray(previous.transcript.cues))
     savedTranscript = previous;
   (window as Window & { sidenoteLearning?: { request: typeof request } }).sidenoteLearning = {
     request,
   };
+  const frame = $<HTMLIFrameElement>('#player');
+  if (direct) embeddedSource = new EmbeddedSource(frame, videoId);
   player = new YoutubePlayer(
-    $<HTMLIFrameElement>('#player'),
+    frame,
     videoId,
     start,
     (state) => {
@@ -334,9 +390,11 @@ async function initialize() {
         paused: state.paused,
       };
       $('#player-error').hidden = true;
+      if (player.matchesVideo) loops.practice.tick(video);
       publishVideo();
     },
     (message) => {
+      loops.interrupt();
       if (!player.matchesVideo) {
         caption = undefined;
         $('#original').textContent = '';
@@ -345,7 +403,11 @@ async function initialize() {
       error(message);
     },
   );
-  loadingMetadata = refreshMetadata();
+  loops = practiceControls(player, () => video, publishRange, error);
+  const preset = { start, end: Number(params.get('end')) };
+  if (validSegment(preset)) loops.open(preset);
+  loadingMetadata = direct ? Promise.resolve() : refreshMetadata();
+  if (direct) void refreshMetadata();
   // Width decides where a long cue is cut, and it can change while paused, when no playback update
   // would come along to cut it again.
   new ResizeObserver(paintCaption).observe($('#subtitles'));
@@ -353,9 +415,10 @@ async function initialize() {
     `panel.html?workspace=1&tabId=${sourceTabId}${params.get('view') === 'retell' ? '&view=retell' : ''}`,
   );
   sourcePoll = window.setInterval(() => {
-    void refreshMetadata();
+    if (direct && video.tracks.length && video.title !== 'YouTube video') clearInterval(sourcePoll);
+    else void refreshMetadata();
   }, 5000);
-  on('#play', () => player.toggle());
+  on('#play', () => loops.togglePlay());
   $('#timeline').addEventListener('pointerdown', (event) => {
     timelinePointerId = event.pointerId;
   });
@@ -398,6 +461,7 @@ async function initialize() {
     (value) => {
       player.speed(Number(value));
       $('#speed-now').textContent = `${value}×`;
+      $('#speed-toggle').textContent = `${value}×`;
       markMenu('#speed-options', value);
     },
   );
@@ -425,17 +489,32 @@ async function initialize() {
   on('#speed-toggle', () => toggleMenu('#speed-menu', '#speed-toggle'));
   on('#volume-toggle', () => toggleMenu('#volume-menu', '#volume-toggle'));
   on('#captions-toggle', () => toggleMenu('#captions-menu', '#captions-toggle'));
+  on('#loop-edit', () => toggleMenu('#loop-menu', '#loop-edit'));
+  window.addEventListener('blur', () => {
+    if (document.activeElement === panel) closeMenus();
+  });
   document.addEventListener('pointerdown', (event) => {
     if (!(event.target as Element | null)?.closest('.menu-wrap')) closeMenus();
   });
   document.addEventListener('keydown', (event) => {
-    if (event.key === 'Escape') closeMenus();
+    if (event.key === 'Escape' && document.querySelector('.player-menu:not([hidden])')) {
+      closeMenus();
+      return;
+    }
+    const key = practiceKey(event);
+    if (key === 'escape') panelAction('cancel-selection');
+    if (key) loops.shortcut(key);
   });
   on('#settings', () => panelAction('settings'));
   on('#guide', () => panelAction('guide'));
   on('#favorite', toggleFavorite);
   // This machine's answer paints at once; the account's, if it differs, a moment later.
-  void isSaved(videoId).then(paintFavorite);
+  void readFavorites().then((list) => {
+    const entry = list.find((item) => item.videoId === videoId);
+    paintFavorite(Boolean(entry));
+    if (direct && entry && video.title === 'YouTube video')
+      mergeMetadata({ ...video, title: entry.title, author: entry.author });
+  });
   void syncFavorites(accountCloud)
     .then((list) => paintFavorite(list.some((entry) => entry.videoId === videoId)))
     .catch(() => undefined);
@@ -461,11 +540,37 @@ async function initialize() {
 }
 window.addEventListener('message', (event) => {
   if (event.source !== panel.contentWindow || event.origin !== location.origin) return;
+  if (event.data?.type === 'sidenote:practice' && loops) {
+    const { cues, range, key, anchor, saved } = event.data;
+    if (Array.isArray(cues)) loops.setCues(cues);
+    if (typeof anchor === 'number' && Number.isFinite(anchor) && anchor >= 0 && anchor <= 604800) {
+      closeMenus();
+      try {
+        player.pause();
+        player.seek(anchor);
+      } catch (cause) {
+        error(errorMessage(cause));
+      }
+    }
+    if (range && validSegment(range)) {
+      closeMenus();
+      loops.open(range, true);
+    }
+    if (typeof saved === 'boolean') {
+      const bookmark = $('#loop-save');
+      bookmark.dataset.saved = String(saved);
+      bookmark.setAttribute('aria-pressed', String(saved));
+      bookmark.setAttribute('aria-label', saved ? 'Remove clip bookmark' : 'Save clip');
+      bookmark.title = saved ? 'Remove clip bookmark' : 'Save clip to Notes (S)';
+    }
+    if (typeof key === 'string') loops.shortcut(key);
+  }
   if (event.data?.type === 'sidenote:learning-preferences')
     applyPreferences(event.data.preferences as LearningPreferences);
 });
 window.addEventListener('pagehide', () => {
   clearInterval(sourcePoll);
+  loops?.interrupt();
   player?.dispose();
 });
 void initialize().catch((cause: unknown) => {

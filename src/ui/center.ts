@@ -8,6 +8,7 @@ import {
   type Favorite,
 } from './favorites';
 import { accountCloud, readAllClips, syncClips, syncNoteIndex, type VideoClips } from './notes';
+import { clipTime } from './practice';
 import {
   readAllAttempts,
   syncAttempts,
@@ -154,6 +155,11 @@ function noteItem(videoId: string, clip: VideoClips['clips'][number]): HTMLEleme
   time.dataset.open = videoId;
   time.dataset.start = String(clip.start);
   time.title = 'Open the study page at this second';
+  if (clip.end !== undefined) {
+    time.dataset.end = String(clip.end);
+    time.textContent = `↻ ${clipTime(clip.start)} – ${clipTime(clip.end)}`;
+    time.title = 'Open this clip for listening practice';
+  }
   const body = node('div', 'note-body');
   body.append(node('p', 'note-text', clip.text));
   if (clip.translation) body.append(node('p', 'note-translation', clip.translation));
@@ -164,13 +170,15 @@ function noteItem(videoId: string, clip: VideoClips['clips'][number]): HTMLEleme
 
 function renderNotes(): void {
   const total = videos.reduce((count, video) => count + video.clips.length, 0);
+  const clipsOnly = $<HTMLInputElement>('#clips-only').checked;
   const groups = videos.flatMap((video) => {
     const title = titleOf(video.videoId, video.title);
     // A title that matches keeps every note of that video; otherwise only the notes that match.
+    const visible = clipsOnly ? video.clips.filter(clip => clip.end !== undefined) : video.clips;
     const clips =
       !notesQuery || title.toLocaleLowerCase().includes(notesQuery)
-        ? video.clips
-        : video.clips.filter((clip) =>
+        ? visible
+        : visible.filter((clip) =>
             `${clip.text}\n${clip.translation}\n${clip.comment}`
               .toLocaleLowerCase()
               .includes(notesQuery),
@@ -178,9 +186,9 @@ function renderNotes(): void {
     if (!clips.length) return [];
     const group = node('details', 'note-group');
     group.dataset.videoId = video.videoId;
-    group.open = Boolean(notesQuery) || expanded.has(video.videoId);
+    group.open = clipsOnly || Boolean(notesQuery) || expanded.has(video.videoId);
     group.addEventListener('toggle', () => {
-      if (notesQuery) return;
+      if (notesQuery || clipsOnly) return;
       if (group.open) expanded.add(video.videoId);
       else expanded.delete(video.videoId);
     });
@@ -199,7 +207,8 @@ function renderNotes(): void {
     notesStatus || (total ? `${videos.length} videos · ${total} notes` : '');
   $('#notes-badge').textContent = total ? String(total) : '';
   $('#notes-empty').hidden = total > 0;
-  $('#notes-nomatch').hidden = !notesQuery || groups.length > 0;
+  $('#notes-nomatch').hidden = !total || groups.length > 0;
+  $('#notes-nomatch').textContent = clipsOnly ? 'No matching clips.' : 'No matching notes.';
   $('#notes-list').replaceChildren(...paginate('notes', groups));
 }
 
@@ -324,16 +333,17 @@ function render(): void {
 async function openVideo(button: HTMLButtonElement): Promise<void> {
   const videoId = button.dataset.open ?? '';
   const start = button.dataset.start === undefined ? undefined : Number(button.dataset.start);
+  const end = button.dataset.end === undefined ? undefined : Number(button.dataset.end);
   const view = button.dataset.view === 'retell' ? 'retell' : undefined;
   const status = button.closest('[data-video-id]')?.querySelector<HTMLElement>('.video-status');
   if (status) {
-    status.textContent = 'Opening YouTube, then the study page…';
+    status.textContent = 'Opening Sidenote…';
     status.classList.remove('is-error');
     status.hidden = false;
   }
   button.disabled = true;
   try {
-    await send({ type: 'learning:openVideo', videoId, start, view });
+    await send({ type: 'learning:openVideo', videoId, start, end, view });
     if (status) status.hidden = true;
   } catch (error) {
     if (status) {
@@ -372,16 +382,20 @@ async function refreshNotes(): Promise<void> {
  * is the only way a machine that never opened a video knows there is anything to ask for.
  */
 async function pullNotes(): Promise<void> {
-  const known = await syncNoteIndex(accountCloud).catch(() => []);
+  const known = await syncNoteIndex(accountCloud, { includeEmpty: true }).catch(() => []);
   for (const video of known) if (video.title) indexTitles.set(video.videoId, video.title);
-  const missing = known
-    .filter((video) => !videos.some((held) => held.videoId === video.videoId))
+  const local = new Map(videos.map((video) => [video.videoId, video.updatedAt]));
+  const updates = known
+    .filter(({ videoId, updatedAt, count }) => {
+      const held = local.get(videoId);
+      return held === undefined ? count > 0 : updatedAt > held;
+    })
     .slice(0, NOTE_PULL_LIMIT);
-  if (missing.length) {
-    notesStatus = `Loading notes for ${missing.length} more videos from your account…`;
+  if (updates.length) {
+    notesStatus = 'Updating notes from your account…';
     renderNotes();
     // One unreachable video must not stop the rest from arriving.
-    for (const video of missing) await syncClips(video.videoId, accountCloud).catch(() => undefined);
+    for (const video of updates) await syncClips(video.videoId, accountCloud).catch(() => undefined);
     notesStatus = '';
   }
   await refreshNotes();
@@ -436,6 +450,10 @@ $('#favorites-search').addEventListener('input', (event) => {
   favoritesQuery = (event.target as HTMLInputElement).value.trim().toLocaleLowerCase();
   pages.favorites = 0;
   renderFavorites();
+});
+$('#clips-only').addEventListener('change', () => {
+  pages.notes = 0;
+  renderNotes();
 });
 $('#notes-search').addEventListener('input', (event) => {
   notesQuery = (event.target as HTMLInputElement).value.trim().toLocaleLowerCase();

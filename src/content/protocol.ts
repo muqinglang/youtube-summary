@@ -158,6 +158,9 @@ export function parsePlayerResponse(value: unknown, currentVideoId: string): Pla
       const baseUrl = captionUrl(string(track.baseUrl), currentVideoId);
       const language = string(track.languageCode);
       if (!baseUrl || !language) continue;
+      const params = new URL(baseUrl).searchParams;
+      if (params.has('tlang') || (params.has('lang') &&
+          params.get('lang')!.toLowerCase() !== language.toLowerCase())) continue;
       tracks.push({
         id: string(track.vssId) || `${language}:${index}`,
         language,

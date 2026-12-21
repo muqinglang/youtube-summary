@@ -70,6 +70,9 @@ export class AiError extends Error {
   }
 }
 
+/** Only a model-specific failure justifies trying another model with the same key. */
+export class IncompatibleModelError extends AiError {}
+
 /** A malformed model reply. Worth another attempt, with the problem fed back to the model. */
 class RepairableError extends AiError {
   readonly hint: string;
@@ -160,7 +163,8 @@ export function providerMessage(body: string, apiKey: string): string {
   } catch {
     return '';
   }
-  const error = (parsed as { error?: unknown }).error;
+  if (!parsed || typeof parsed !== 'object' || !('error' in parsed)) return '';
+  const error = parsed.error;
   const message =
     typeof error === 'object' && error !== null ? (error as { message?: unknown }).message : error;
   if (typeof message !== 'string' || !message.trim()) return '';
@@ -193,7 +197,7 @@ async function delay(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-async function readBounded(response: Response): Promise<string> {
+export async function readBounded(response: Response): Promise<string> {
   if (Number(response.headers.get('content-length')) > MAX_RESPONSE_BYTES) {
     throw new AiError('The AI reply is too large. Ask for less.');
   }
@@ -227,6 +231,7 @@ export interface ClientOptions {
 export interface JsonOptions {
   timeoutMs?: number;
   maxTokens?: number;
+  probe?: boolean;
 }
 
 type Attempt<T> =
@@ -281,7 +286,7 @@ export class AiClient {
       throw new AiError('Unknown AI provider. Choose it again.');
     const model = provider?.models.find((item) => item.id === this.settings.model);
     if (provider && (provider.baseUrl !== baseUrl || !model))
-      throw new AiError('The provider, model and address do not match. Choose the provider and model again.');
+      throw new AiError('The provider, model and address do not match. Reconnect in AI settings.');
     if (!(await this.permissionCheck(getOriginPattern(baseUrl)))) {
       throw new AiError('Access to this API is not granted. Save settings again and allow access.');
     }
@@ -347,6 +352,7 @@ export class AiClient {
             model: this.settings.model,
             // A preset model that refuses a temperature (the GPT-5 family) is sent none at all.
             ...temperature,
+            ...(model?.reasoningEffort ? { reasoning_effort: model.reasoningEffort } : {}),
             ...(this.settings.provider === 'openai'
               ? { max_completion_tokens: maxTokens, store: false }
               : { max_tokens: maxTokens }),
@@ -360,6 +366,10 @@ export class AiClient {
       const attempt = await this.attempt(url, headers, body, schema, signal, timeoutMs, protocol);
       if (attempt.kind === 'ok') return attempt.value;
       last = attempt.error;
+      if (options.probe) {
+        if (attempt.kind === 'repair') throw new IncompatibleModelError(last.message);
+        throw last;
+      }
       if (attempt.kind === 'http' && httpRetries < HTTP_RETRIES) {
         await delay(this.retryDelayMs * 2 ** httpRetries, signal);
         httpRetries += 1;
@@ -423,13 +433,18 @@ export class AiClient {
             ),
           };
         }
-        if (response.status === 401 || response.status === 403)
-          throw new AiError(
+        if (response.status === 401 || response.status === 403) {
+          // Trying another model cannot fix a missing account or endpoint permission.
+          const AccessError =
+            response.status === 403 && /\bmodels?\b/i.test(said) ? IncompatibleModelError : AiError;
+          throw new AccessError(
             said
               ? `The AI refused access.${because}`
               : 'The AI refused access. Check the API key, model access and account.',
           );
-        throw new AiError(
+        }
+        const RequestError = [400, 404, 422].includes(response.status) ? IncompatibleModelError : AiError;
+        throw new RequestError(
           `The AI request failed (HTTP ${response.status}). Check the model and API compatibility.${because}`,
         );
       }
@@ -465,7 +480,7 @@ export class AiClient {
       if (timedOut)
         return {
           kind: 'timeout',
-          error: new AiError('The AI timed out. Try again, or choose a faster model.'),
+          error: new AiError('The AI timed out. Try again in a moment.'),
         };
       if (error instanceof RepairableError) return { kind: 'repair', error };
       if (error instanceof AiError) return { kind: 'fatal', error };

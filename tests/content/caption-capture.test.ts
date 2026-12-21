@@ -210,6 +210,13 @@ describe('passive fetch capture', () => {
 });
 
 describe('track and lifetime limits', () => {
+  it('never defaults to an Arabic manual track over automatic English', async () => {
+    await observeFetch(json('other'), timedtext('ar'));
+    expect(capture.get(VIDEO)).toBeUndefined();
+    await observeFetch(json('English'), timedtext('en-US', '&kind=asr'));
+    expect(capture.get(VIDEO)?.language).toBe('en-US');
+  });
+
   it('distinguishes source/manual tracks and prefers manual captions when no track is requested', async () => {
     await observeFetch(json('manual'), timedtext());
     await observeFetch(json('automatic'), timedtext('en', '&kind=asr'));
@@ -332,7 +339,8 @@ describe('passive XHR capture', () => {
     xhr.responseType = 'document';
     xhr.responseXML = document;
     xhr.complete();
-    await vi.waitFor(() => expect(capture.get(VIDEO)?.raw).toBe(xml));
+    await vi.waitFor(() => expect(capture.get(VIDEO, { language: 'zh' })?.raw).toBe(xml));
+    expect(capture.get(VIDEO)).toBeUndefined();
     expect(xhr.responseXML).toBe(document);
   });
 

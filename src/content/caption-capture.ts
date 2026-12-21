@@ -1,4 +1,5 @@
 import { parseTranscript } from '../core/transcript';
+import { isEnglish } from '../shared/subtitle-language';
 import { videoIdFromUrl } from './protocol';
 
 const MAX_BYTES = 10_000_000;
@@ -286,9 +287,10 @@ export function installCaptionCapture(
       const candidates = [...cache.values()]
         .filter(
           (entry) =>
-            !track ||
-            (entry.language.toLowerCase() === track.language.toLowerCase() &&
-              (track.automatic === undefined || entry.automatic === track.automatic)),
+            !track
+              ? isEnglish(entry.language)
+              : entry.language.toLowerCase() === track.language.toLowerCase() &&
+                (track.automatic === undefined || entry.automatic === track.automatic),
         )
         .reverse();
       let entry: Entry | undefined;

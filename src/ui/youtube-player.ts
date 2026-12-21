@@ -117,6 +117,7 @@ export class YoutubePlayer {
       playsinline: '1',
       rel: '0',
       cc_load_policy: '0',
+      cc_lang_pref: 'en',
       start: String(Math.floor(start)),
       widget_referrer: `https://sidenote.${chrome.runtime.id}/`,
     }).toString();
@@ -175,6 +176,10 @@ export class YoutubePlayer {
   toggle() {
     this.requireReady();
     this.post(this.state.paused ? 'playVideo' : 'pauseVideo');
+  }
+  play() {
+    this.requireReady();
+    this.post('playVideo');
   }
   pause() {
     this.post('pauseVideo');

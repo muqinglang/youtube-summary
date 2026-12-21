@@ -106,6 +106,7 @@ describe('background runtime authorization', () => {
       ).ok,
     ).toBe(false);
     expect((await request({ type: 'ai:test' }, contentSender())).ok).toBe(false);
+    expect((await request({ type: 'ai:selectModel', provider: 'openai' }, contentSender())).ok).toBe(false);
     expect(JSON.stringify(local.values)).not.toContain('injected-key');
     expect(JSON.stringify(session.values)).not.toContain('injected-key');
   });

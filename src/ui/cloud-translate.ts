@@ -142,7 +142,7 @@ async function translateBatch(texts: string[], tl: string, signal: AbortSignal):
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json+protobuf', 'X-Goog-API-Key': BATCH_KEY },
-      body: JSON.stringify([[texts.map(escapeHtml), 'auto', tl], 'te_lib']),
+      body: JSON.stringify([[texts.map(escapeHtml), 'en', tl], 'te_lib']),
     },
     BATCH_TIMEOUT_MS,
     signal,
@@ -218,7 +218,7 @@ export async function lookupWord(
   signal: AbortSignal,
 ): Promise<WordEntry> {
   const url =
-    `${ENDPOINT}?client=gtx&sl=auto&tl=${encodeURIComponent(targetCode(language))}` +
+    `${ENDPOINT}?client=gtx&sl=en&tl=${encodeURIComponent(targetCode(language))}` +
     `&dt=t&dt=bd&dt=rm&q=${encodeURIComponent(word.slice(0, 80))}`;
   const data = await request(url, {}, REQUEST_TIMEOUT_MS, signal);
   const segments: unknown[] = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : [];
@@ -244,7 +244,7 @@ export async function lookupWord(
 
 async function requestOnce(text: string, tl: string, signal: AbortSignal): Promise<string> {
   const url =
-    `${ENDPOINT}?client=gtx&sl=auto&dt=t&tl=${encodeURIComponent(tl)}` +
+    `${ENDPOINT}?client=gtx&sl=en&dt=t&tl=${encodeURIComponent(tl)}` +
     `&q=${encodeURIComponent(text.slice(0, 4000))}`;
   const data = await request(url, {}, REQUEST_TIMEOUT_MS, signal);
   const segments = Array.isArray(data) && Array.isArray(data[0]) ? data[0] : [];

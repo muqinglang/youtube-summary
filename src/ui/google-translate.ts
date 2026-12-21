@@ -31,7 +31,7 @@ export function googleTranslateUrl(text: string, language: string): string {
   if (!text.trim()) throw new TranslationError('Choose a subtitle line with text first.');
   const url = new URL('https://translate.google.com/');
   url.search = new URLSearchParams({
-    sl: 'auto',
+    sl: 'en',
     tl: target,
     text: text.slice(0, 5_000),
     op: 'translate',

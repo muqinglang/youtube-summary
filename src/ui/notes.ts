@@ -16,7 +16,7 @@ const PREFIX = 'notes:';
  */
 const INDEX_KEY = `${PREFIX}index`;
 const MAX_INDEXED = 300;
-const MAX_CLIPS = 500;
+export const MAX_CLIPS = 500;
 /** The account takes nothing larger, so a list that fits here is one that can also be kept there. */
 const MAX_BYTES = 1024 * 1024;
 const OWNER_KEY = 'sidenote:dataOwner';
@@ -113,12 +113,12 @@ async function writeIndex(videos: NoteVideo[]): Promise<void> {
 }
 
 /** Records what this machine now holds for one video, for the next sync to carry up. */
-async function index(videoId: string, clips: Clip[]): Promise<void> {
+async function index(videoId: string, { clips, updatedAt }: Stored): Promise<void> {
   const entry = {
     videoId,
     title: clips.find((clip) => clip.videoTitle)?.videoTitle ?? '',
     count: clips.length,
-    updatedAt: Date.now(),
+    updatedAt,
   };
   await writeIndex(mergeIndex(await readIndex(), [entry]));
 }
@@ -128,7 +128,7 @@ async function index(videoId: string, clips: Clip[]): Promise<void> {
  * The account's copy is merged rather than replaced: another machine's videos belong in it too.
  * Offline, or signed out, this machine's own index is still worth showing.
  */
-export async function syncNoteIndex(cloud: Cloud): Promise<NoteVideo[]> {
+export async function syncNoteIndex(cloud: Cloud, { includeEmpty = false } = {}): Promise<NoteVideo[]> {
   // Notes kept before the index existed are still on this machine; seeding from them is what
   // carries them up to the account the first time this runs.
   const held = (await readAllClips()).map((video) => ({
@@ -137,7 +137,6 @@ export async function syncNoteIndex(cloud: Cloud): Promise<NoteVideo[]> {
     count: video.clips.length,
     updatedAt: video.updatedAt,
   }));
-  const local = mergeIndex(await readIndex(), held);
   let remote: NoteVideo[] = [];
   let reachable = true;
   try {
@@ -146,11 +145,12 @@ export async function syncNoteIndex(cloud: Cloud): Promise<NoteVideo[]> {
   } catch {
     reachable = false;
   }
-  const merged = mergeIndex(local, remote);
+  // A bookmark may have been removed while the network request was in flight.
+  const merged = mergeIndex(await readIndex(), held, remote);
   await writeIndex(merged);
   if (reachable && JSON.stringify(merged) !== JSON.stringify(remote))
     await cloud.put(INDEX_KEY, merged, Date.now()).catch(() => undefined);
-  return merged.filter((video) => video.count > 0);
+  return includeEmpty ? merged : merged.filter((video) => video.count > 0);
 }
 
 /** One video's notes as this machine holds them, for the list that spans every video. */
@@ -197,7 +197,7 @@ export async function writeClips(videoId: string, clips: Clip[]): Promise<void> 
   const stored: Stored = { clips: trimmed, updatedAt: Date.now() };
   await chrome.storage.local.set({ [key(videoId)]: stored });
   // Every write goes through here, so the index cannot fall behind what is actually kept.
-  await index(videoId, trimmed);
+  await index(videoId, stored);
 }
 
 export async function clearClips(videoId: string): Promise<void> {
@@ -211,6 +211,8 @@ function isClip(value: unknown): value is Clip {
   return (
     typeof clip.id === 'string' &&
     Number.isFinite(clip.start) &&
+    (clip.end === undefined || (typeof clip.end === 'number' && typeof clip.start === 'number' &&
+      clip.start >= 0 && clip.end > clip.start && clip.end <= 604800)) &&
     typeof clip.text === 'string' &&
     typeof clip.translation === 'string' &&
     typeof clip.comment === 'string' &&
@@ -253,7 +255,7 @@ export async function syncClips(videoId: string, cloud: Cloud): Promise<Clip[]> 
 async function replace(videoId: string, seen: Stored | Clip[] | undefined, next: Stored) {
   if (JSON.stringify(await readStored(videoId)) !== JSON.stringify(seen)) return;
   await chrome.storage.local.set({ [key(videoId)]: next });
-  await index(videoId, next.clips);
+  await index(videoId, next);
 }
 
 /** Sends a video's notes up after an edit. If it fails, the next sync finds them newer here. */

@@ -10,8 +10,12 @@ const videoIdSchema = z.string().regex(/^[A-Za-z0-9_-]{11}$/);
 const indexSchema = z
   .array(z.object({ videoId: videoIdSchema, tabId: z.number().int().min(0).optional() }))
   .max(MAX_SESSIONS);
-const sessionSchema = z.object({ video: videoSchema, sourceTabId: z.number().int().min(0) });
+const sessionSchema = z.object({
+  video: videoSchema,
+  sourceTabId: z.union([z.number().int().min(0), z.literal('embed')]),
+});
 type LearningSession = z.infer<typeof sessionSchema>;
+type Source = LearningSession['sourceTabId'];
 type LearningIndex = z.infer<typeof indexSchema>;
 
 let embedIdentity: Promise<void> | undefined;
@@ -84,20 +88,20 @@ function sessionKey(videoId: string): string {
   return `learning-session:${videoId}`;
 }
 
-type View = 'retell' | undefined;
+type View = 'retell' | { end: number } | undefined;
 
-function learningUrl(video: VideoInfo, sourceTabId: number, view?: View): string {
+function learningUrl(video: VideoInfo, sourceTabId: Source, view?: View): string {
   const url = new URL(chrome.runtime.getURL('learn.html'));
   url.search = new URLSearchParams({
-    tabId: String(sourceTabId),
+    ...(sourceTabId === 'embed' ? { source: 'embed' } : { tabId: String(sourceTabId) }),
     videoId: video.id,
     start: String(Math.max(0, video.currentTime)),
-    ...(view ? { view } : {}),
+    ...(view === 'retell' ? { view } : view ? { end: String(view.end) } : {}),
   }).toString();
   return url.href;
 }
 
-function storedPageSource(raw: string | undefined, videoId: string): number | null {
+function storedPageSource(raw: string | undefined, videoId: string): Source | null {
   try {
     const url = new URL(raw ?? '');
     if (
@@ -108,6 +112,7 @@ function storedPageSource(raw: string | undefined, videoId: string): number | nu
     )
       return null;
     const value = url.searchParams.get('tabId');
+    if (value === null && url.searchParams.get('source') === 'embed') return 'embed';
     const source = value === null ? NaN : Number(value);
     return Number.isInteger(source) && source >= 0 ? source : null;
   } catch {
@@ -118,7 +123,7 @@ function storedPageSource(raw: string | undefined, videoId: string): number | nu
 async function learningPageSource(
   tab: chrome.tabs.Tab | undefined,
   videoId: string,
-): Promise<number | null> {
+): Promise<Source | null> {
   if (tab?.id === undefined) return null;
   const url = tab.pendingUrl ?? tab.url;
   if (url) return storedPageSource(url, videoId);
@@ -228,15 +233,23 @@ async function openFromSource(
     }),
     2000,
   ).catch(() => undefined);
+  return openStudyPage(video, sourceTabId, start, view);
+}
+
+async function openStudyPage(video: VideoInfo, sourceTabId: Source, start?: number, view?: View) {
+  const expectedVideoId = video.id;
   const saved = await chrome.storage.session.get([INDEX_KEY, sessionKey(expectedVideoId)]);
   const entries = indexSchema.safeParse(saved[INDEX_KEY]);
   let index = entries.success ? entries.data : [];
   const entry = index.find((item) => item.videoId === expectedVideoId);
   const previous = sessionSchema.safeParse(saved[sessionKey(expectedVideoId)]);
+  if (sourceTabId === 'embed' && previous.success && previous.data.video.id === video.id) {
+    video = { ...previous.data.video, currentTime: start ?? 0, paused: true };
+  }
   const existing = entry?.tabId === undefined ? undefined : await getTab(entry.tabId);
   const existingSource = await learningPageSource(existing, expectedVideoId);
   if (existing?.id !== undefined && existingSource !== null) {
-    const oldSource = await getTab(existingSource);
+    const oldSource = typeof existingSource === 'number' ? await getTab(existingSource) : undefined;
     // A page already open is only brought forward, unless a second or a tab was asked for: then it
     // reloads there.
     const retainedSession =
@@ -245,7 +258,7 @@ async function openFromSource(
       previous.success &&
       previous.data.sourceTabId === existingSource &&
       previous.data.video.id === expectedVideoId &&
-      youtubeVideoId(oldSource?.pendingUrl ?? oldSource?.url) === expectedVideoId
+      (sourceTabId === 'embed' || youtubeVideoId(oldSource?.pendingUrl ?? oldSource?.url) === expectedVideoId)
         ? previous.data
         : undefined;
     index = await remember(index, retainedSession ?? { video, sourceTabId }, existing.id);
@@ -280,13 +293,8 @@ async function openFromSource(
   return { tabId: created.id, reused: false };
 }
 
-function enqueueOpen(
-  sourceTabId: number,
-  expectedVideoId: string,
-  start?: number,
-  view?: View,
-): Promise<{ tabId: number; reused: boolean }> {
-  const result = opening.then(() => openFromSource(sourceTabId, expectedVideoId, start, view));
+function enqueueOpen(open: () => Promise<{ tabId: number; reused: boolean }>) {
+  const result = opening.then(open);
   opening = result.then(
     () => undefined,
     () => undefined,
@@ -313,7 +321,7 @@ export function openLearningFromSender(
   ) {
     return Promise.reject(new AiError('Open Sidenote from a YouTube video page.'));
   }
-  return enqueueOpen(sourceTabId, id);
+  return enqueueOpen(() => openFromSource(sourceTabId, id));
 }
 
 export function openLearningFromTab(
@@ -324,34 +332,16 @@ export function openLearningFromTab(
   const id = youtubeVideoId(tab.pendingUrl ?? tab.url);
   if (!id || tab.id === undefined)
     return Promise.reject(new AiError('Open a YouTube video page first.'));
-  return enqueueOpen(tab.id, id, start, view);
+  const sourceTabId = tab.id;
+  return enqueueOpen(() => openFromSource(sourceTabId, id, start, view));
 }
 
-/** Resolves once the tab has finished loading, or after `ms` either way. */
-function loaded(tabId: number, ms: number): Promise<void> {
-  return new Promise((resolve) => {
-    const done = () => {
-      clearTimeout(timer);
-      chrome.tabs.onUpdated.removeListener(listen);
-      resolve();
-    };
-    const listen = (id: number, change: { status?: string }) => {
-      if (id === tabId && change.status === 'complete') done();
-    };
-    const timer = setTimeout(done, ms);
-    chrome.tabs.onUpdated.addListener(listen);
-  });
-}
-
-/**
- * Opens a video from the learning center, where there is no YouTube tab yet. Subtitles are read
- * through the YouTube page, so one is opened first, then the learning page from it once the page
- * answers — the same path as clicking 旁听 AI there.
- */
+/** Center links already identify the video. The embedded player supplies its own subtitles. */
 export async function openLearningForVideo(
   videoId: unknown,
   start?: unknown,
   view?: unknown,
+  end?: unknown,
 ): Promise<{ tabId: number; reused: boolean }> {
   const parsed = videoIdSchema.safeParse(videoId);
   if (!parsed.success) throw new AiError('Invalid video address.');
@@ -359,38 +349,20 @@ export async function openLearningForVideo(
   if (!at.success) throw new AiError('Invalid time.');
   const landing = z.literal('retell').optional().safeParse(view);
   if (!landing.success) throw new AiError('Invalid place to open.');
-  // A tab already showing this video is used as it is; only otherwise is a new one opened.
-  const open = await chrome.tabs.query({
-    url: ['https://www.youtube.com/watch*', 'https://m.youtube.com/watch*'],
-  });
-  const source =
-    open.find((tab) => youtubeVideoId(tab.pendingUrl ?? tab.url) === parsed.data) ??
-    (await chrome.tabs.create({
-      url: `https://www.youtube.com/watch?v=${parsed.data}`,
-      active: true,
-    }));
-  if (source.id === undefined) throw new AiError('Could not open YouTube. Try again later.');
-  if (source.status !== 'complete') await loaded(source.id, 20_000);
-  let failure: unknown;
-  // The content script and the player data arrive a moment after the page reports complete.
-  // Opening before the player knows the video would carry an empty title into the learning page.
-  for (let attempt = 0; attempt < 15; attempt += 1) {
-    try {
-      const tab = await getTab(source.id);
-      if (!tab) throw new AiError('The YouTube page was closed.');
-      const reply = z
-        .object({ ok: z.literal(true), data: videoSchema })
-        .safeParse(await chrome.tabs.sendMessage(source.id, { type: 'video:get', tabId: source.id }));
-      if (!reply.success || !(reply.data.data.duration > 0))
-        throw new AiError('YouTube is still loading the video.');
-      return await openLearningFromTab(tab, at.data, landing.data);
-    } catch (error) {
-      failure = error;
-      if (error instanceof AiError && error.message === 'The YouTube page was closed.') break;
-      await new Promise((resolve) => setTimeout(resolve, 1000));
-    }
-  }
-  throw failure instanceof AiError
-    ? failure
-    : new AiError('YouTube did not respond. Open it from Sidenote AI on that page.');
+  if (end !== undefined && (typeof end !== 'number' || !Number.isFinite(end) ||
+    at.data === undefined || end <= at.data || end > 604800 || landing.data))
+    throw new AiError('Invalid clip range.');
+  const destination = typeof end === 'number' ? { end } : landing.data;
+  const video: VideoInfo = {
+    id: parsed.data,
+    url: `https://www.youtube.com/watch?v=${parsed.data}`,
+    title: 'YouTube video',
+    author: '',
+    duration: 0,
+    currentTime: at.data ?? 0,
+    paused: true,
+    tracks: [],
+  };
+  await ensureEmbedIdentity();
+  return enqueueOpen(() => openStudyPage(video, 'embed', at.data, destination));
 }

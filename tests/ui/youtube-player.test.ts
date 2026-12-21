@@ -58,6 +58,7 @@ describe('learning player video identity', () => {
 
   it('disables native CC at readiness and one delayed module event without an unload loop', () => {
     expect(new URL(frame.src).searchParams.get('cc_load_policy')).toBe('0');
+    expect(new URL(frame.src).searchParams.get('cc_lang_pref')).toBe('en');
     captionReady();
     receive({ event: 'onReady' });
     receive({ event: 'onApiChange' });

@@ -1,6 +1,7 @@
 import '../shared/zod-setup';
 import { type ProgressCallback } from './ai-service';
 import { createRunner } from './runner';
+import { selectModel } from './select-model';
 import { HostedClient, SessionExpiredError } from './hosted';
 import { googleAuthUrl, idTokenFromRedirect, isConfiguredClientId } from '../shared/google';
 import { ITEM_KEY } from '../shared/hosted';
@@ -180,6 +181,8 @@ async function dispatch(
       }
     case 'settings:clearKey':
       return clearKey();
+    case 'ai:selectModel':
+      return selectModel(await getPrivateSettings(), request.provider, request.apiKey);
     case 'ai:test': {
       const controller = new AbortController();
       return createRunner(await getPrivateSettings()).test(controller.signal);
@@ -228,7 +231,7 @@ async function dispatch(
       );
     }
     case 'learning:openVideo':
-      return openLearningForVideo(request.videoId, request.start, request.view);
+      return openLearningForVideo(request.videoId, request.start, request.view, request.end);
     case 'sync:get':
       return (await accountItems(request.key)).getItem(
         request.key,

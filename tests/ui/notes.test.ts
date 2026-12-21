@@ -73,6 +73,21 @@ afterEach(() => {
 });
 
 describe('clip storage', () => {
+  it('restores practice ranges and plain notes on another device, skipping invalid ranges', async () => {
+    const { cloud, items } = account();
+    const range = clip({ start: 0.25, end: 14.125 });
+    const plain = clip();
+    now = 100;
+    await writeClips('videoA', [range, plain]);
+    await pushClips('videoA', cloud);
+    data = {};
+    expect(await syncClips('videoA', cloud)).toEqual([range, plain]);
+    items.set('notes:videoA', {
+      value: [range, clip({ end: 4 }), { ...plain, end: 'bad' }],
+      updatedAt: 200,
+    });
+    expect(await syncClips('videoA', cloud)).toEqual([range]);
+  });
   it('keeps clips per video under their own key', async () => {
     await writeClips('videoA', [clip({ comment: '记一笔' })]);
     await writeClips('videoB', [clip({ start: 90 })]);
@@ -246,6 +261,31 @@ describe('notes follow the account', () => {
     await syncNoteIndex(cloud);
     now = 30;
     await writeClips('videoA', []);
+    expect(await syncNoteIndex(cloud)).toEqual([]);
+  });
+
+  it('retains the original revision when downloading notes and reports later removals', async () => {
+    const { cloud, items } = account();
+    items.set('notes:videoA', { value: [clip()], updatedAt: 10 });
+    now = 40;
+    await syncClips('videoA', cloud);
+    expect((await syncNoteIndex(cloud))[0]?.updatedAt).toBe(10);
+    const removed = { videoId: 'videoA', title: '', count: 0, updatedAt: 30 };
+    items.set('notes:index', { value: [removed], updatedAt: 50 });
+    expect(await syncNoteIndex(cloud, { includeEmpty: true })).toEqual([removed]);
+    expect(await syncNoteIndex(cloud)).toEqual([]);
+  });
+
+  it('keeps a removal made while an older index request is in flight', async () => {
+    const { cloud } = account();
+    now = 10;
+    await writeClips('videoA', [clip()]);
+    cloud.get.mockImplementationOnce(async () => {
+      now = 20;
+      await writeClips('videoA', []);
+      return null;
+    });
+    expect(await syncNoteIndex(cloud)).toEqual([]);
     expect(await syncNoteIndex(cloud)).toEqual([]);
   });
 

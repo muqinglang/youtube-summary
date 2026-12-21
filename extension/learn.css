@@ -154,13 +154,14 @@ a.icon-btn {
   min-height: 0;
 }
 .screen {
+  container-type: inline-size;
   display: flex;
   flex-direction: column;
   height: 100%;
   border: 1px solid #2b2d2c;
   border-radius: 16px;
   overflow: hidden;
-  background: radial-gradient(ellipse at 45% 0%, #41413e 0%, #232424 43%, #101112 78%);
+  background: #131516;
 }
 .video-stage {
   display: flex;
@@ -168,16 +169,12 @@ a.icon-btn {
   justify-content: center;
   flex: 1;
   min-height: 160px;
-  /* Trimmed: the picture is the point of this page, and every pixel here came out of it. */
   padding: 8px 10px 6px;
   container-type: size;
 }
 .player-wrap {
   position: relative;
-  /* 16/9 is 177.8cqh, so 176 leaves a hair of slack rather than the 8% the old 164 gave away.
-     The width cap is what binds on a wide window; the old 1000px one left the picture smaller
-     than the room it had. */
-  width: min(100cqw, 176cqh, 1600px);
+  width: min(var(--video-width, 100cqw), 176cqh, 1600px);
   aspect-ratio: 16 / 9;
   border-radius: 14px;
   overflow: hidden;
@@ -191,61 +188,70 @@ a.icon-btn {
   width: 100%;
   height: 100%;
 }
-/* Height is reserved, never negotiated. The player sits directly above, so a block that grew
-   and shrank as each cue wrapped to one line or two moved the video on almost every cue. Each
-   line box below is a fixed two lines tall whether or not both are used, which makes the total
-   constant; a cue too long for its box is shown a piece at a time instead (paintCaption in
-   learn.ts). */
+@media (min-width: 1151px) {
+  body:not(.focus-mode) .screen:has(.subtitles:not([hidden], [data-enabled='false'])) .player-wrap {
+    --video-width: 94cqw;
+  }
+}
+/* Reserve the combined space so wrapping and late translations never move the video.
+   Centre the two paragraphs as a pair so short sentences stay close to their translation. */
 .subtitles {
-  /* Named once: the caption lines and the button that sits beside them share this edge. */
-  --caption-max: 1100px;
+  --caption-max: 1200px;
   --caption-pad: 40px;
+  --en-size: clamp(19px, 1.42vw, 27px);
+  --zh-size: clamp(16px, 1.15vw, 22px);
+  --en-lines: 3;
+  --zh-lines: 2;
+  --leading: 1.48;
+  --row-gap: 9px;
+  box-sizing: content-box;
+  height: calc((var(--en-size) * var(--en-lines) + var(--zh-size) * var(--zh-lines)) * var(--leading) + var(--row-gap));
   flex: none;
   padding: 10px var(--caption-pad) 14px;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 7px;
+  justify-content: center;
+  gap: var(--row-gap);
   text-align: center;
 }
+@container (max-width: 730px) {
+  .subtitles {
+    --en-lines: 4;
+    --zh-lines: 3;
+    --caption-pad: 28px;
+  }
+}
+@container (max-width: 480px) {
+  .subtitles { --en-lines: 5; }
+}
+.subtitles[data-mode='original'] { --zh-lines: 0; }
+.subtitles[data-mode='translated'] { --en-lines: 0; }
 .subtitles p {
   margin: 0;
   max-width: var(--caption-max);
-  line-height: var(--caption-line);
+  line-height: var(--leading);
+  text-wrap: balance;
   overflow-wrap: anywhere;
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-  /* em, so the reserved box tracks the clamped font size at every viewport width. */
-  height: calc(2 * var(--caption-line) * 1em);
+  flex: none;
+  min-height: 1lh;
   overflow: hidden;
-  display: flex;
-  /* safe: a piece that still cannot fit, such as one unbroken URL, keeps its start in view rather
-     than losing it above the box. */
-  align-items: safe center;
-  justify-content: center;
   width: 100%;
 }
-:root {
-  --caption-line: 1.55;
-}
 #original {
-  font-size: clamp(19px, 1.42vw, 27px);
+  font-size: var(--en-size);
+  max-height: calc(var(--en-lines) * 1lh);
   font-weight: 600;
   letter-spacing: 0.01em;
   color: var(--gold);
 }
 #translated {
-  font-size: clamp(16px, 1.15vw, 22px);
+  font-size: var(--zh-size);
+  max-height: calc(var(--zh-lines) * 1lh);
   font-weight: 500;
   color: #f3f4f6;
-  /* One line, not two. Chinese renders the same sentence far shorter than the English above it,
-     so the second reserved line was empty almost always — and it sat exactly between the text
-     and the progress bar, which is where it read as wasted space. A longer translation is shown
-     a line at a time. */
-  height: calc(var(--caption-line) * 1em);
 }
-/* Which rows exist is a property of the display mode, never of whether text is present. Hiding
-   an empty row was the larger half of the jumping: the block lost a whole line between cues and
-   again whenever a translation had not arrived yet. */
 .subtitles[data-mode='original'] #translated,
 .subtitles[data-mode='translated'] #original {
   display: none;
@@ -257,8 +263,184 @@ a.icon-btn {
   display: none;
 }
 .playback {
-  flex-shrink: 0;
-  padding: 10px 24px 12px;
+  container-type: inline-size;
+  flex: none;
+  padding: 10px clamp(12px, 1.3vw, 22px) 13px;
+  font-variant-numeric: tabular-nums;
+  background: #131516;
+}
+.playback-row, .playback-main, .playback-options, #clock,
+.loop-tools:not([hidden]), #clip-info, .trim-row, .trim {
+  display: flex;
+  align-items: center;
+}
+.playback-row { gap: 18px; }
+.playback-main, .playback-options { gap: 4px; }
+.playback button {
+  border: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #d6d9da;
+  background: transparent;
+  min-width: 34px;
+  min-height: 34px;
+  padding: 0 7px;
+  border-radius: 8px;
+  transition: color .15s, background-color .15s;
+}
+.playback button:is(:hover,[aria-expanded=true]) {
+  color: #fff;
+  background: #ffffff0f;
+}
+.line-icon {
+  width: 20px;
+  height: 20px;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  fill: none;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#play {
+  width: 36px;
+  height: 36px;
+  background: var(--gold);
+  color: #191810;
+  border-radius: 50%;
+  margin-right: 6px;
+}
+#play:hover { background: #ffda71; }
+#play[data-paused=true] .pause-shape,
+#play[data-paused=false] .play-shape { display: none; }
+#backward svg, #forward svg { width: 22px; height: 22px; }
+#speed-toggle { font-weight: 600; font-size: 14px; }
+#captions-toggle[aria-pressed=true] { color: var(--gold); }
+#clock {
+  flex: 1;
+  gap: 14px;
+  font-size: 12px;
+  color: #dadcde;
+}
+#duration { color: #a9afb3; }
+.loop-track { flex: 1; position: relative; }
+#loop-region {
+  position: absolute;
+  inset-block: calc(50% - 2px);
+  background: #ffe395;
+  box-shadow: 0 0 0 4px #f1cc551c;
+  pointer-events: none;
+}
+#loop-region span {
+  position: absolute;
+  top: -10px;
+  width: 14px;
+  height: 24px;
+  pointer-events: auto;
+  touch-action: none;
+  cursor: ew-resize;
+  display: grid;
+  align-items: center;
+}
+#loop-region span::before {
+  content: '';
+  width: 5px;
+  height: 16px;
+  background: var(--gold);
+  border-radius: 2px;
+  box-shadow: 0 0 0 1px #131516;
+}
+#loop-region [data-edge="a"] { right: 100%; justify-items: end; }
+#loop-region [data-edge="b"] { left: 100%; }
+#loop-region span:hover::before { background: #fff; }
+.loop-tools {
+  gap: 6px;
+  padding-top: 9px;
+  margin-top: 10px;
+  border-top: 1px solid #ffffff12;
+  font-size: 12px;
+  white-space: nowrap;
+}
+.loop-tools .line-icon { width: 17px; height: 17px; }
+#loop-edit {
+  color: #f4d47a;
+  background: #f1cc5512;
+  padding-inline: 10px;
+  gap: 9px;
+  font-weight: 500;
+  border-radius: 9px;
+}
+#loop-edit:is(:hover,[aria-expanded=true]) { background: #f1cc5524; }
+#loop-edit .line-icon:last-child { width: 14px; }
+#loop-edit[aria-expanded=true] .line-icon:last-child { transform: rotate(180deg); }
+#clip-info { gap: 7px; margin-left: 9px; color: #b4babc; }
+#loop-run {
+  margin-left: auto;
+  color: #15160f;
+  background: var(--gold);
+  font-weight: 600;
+  min-width: 70px;
+  gap: 7px;
+}
+#loop-run::before {
+  content: '';
+  width: 9px;
+  height: 10px;
+  background: currentColor;
+  clip-path: polygon(0 0,100% 50%,0 100%);
+}
+#loop-run[data-running=true] {
+  background: #f1cc5517;
+  color: var(--gold);
+}
+#loop-run[data-running=true]::before { clip-path: none; border-radius: 2px; height: 9px; }
+#loop-run:hover { filter: brightness(1.14); }
+#loop-save[data-saved=true] { color: var(--gold); }
+#loop-save[data-saved=true] svg { fill: currentColor; }
+#loop-menu {
+  left: 0;
+  right: auto;
+  width: min(326px, 100cqw);
+  padding: 15px;
+}
+#loop-menu .player-menu-head { font-size: 13px; letter-spacing: 0; color: #eff0f1; margin-bottom: 14px; }
+.trim-row { gap: 10px; flex-wrap: wrap; }
+.trim {
+  flex: 1;
+  border-radius: 7px;
+  background: #25282a;
+}
+.trim button { flex: 1; min-width: 26px; font-size: 16px; padding: 0 5px; }
+#mark-a, #mark-b { color: var(--gold); font-size: 12px; gap: 5px; }
+.trim time { color: #edefef; }
+.repeat-options {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+  margin-top: 14px;
+}
+.repeat-options label { color: #c7cbcf; display: grid; gap: 5px; }
+.repeat-options select { font-size: 13px; background: #272a2d; }
+.repeat-options label:last-child { display: flex; align-items: center; grid-column: 1/-1; cursor: pointer; }
+#loop-next { margin: 0 3px 0 0; accent-color: var(--gold); }
+@container (max-width: 560px) {
+  .playback-row { flex-wrap: wrap; justify-content: space-between; gap: 4px; }
+  #clock { order: -1; flex: 1 0 100%; }
+  .playback-main, .playback-options { gap: 1px; }
+  #play { margin-right: 2px; }
+  #clip-prefs { display: none; }
+  .loop-tools { gap: 3px; flex-wrap: wrap; }
+  #loop-edit { padding-inline: 6px; gap: 4px; }
+  #clip-info { margin-left: 3px; gap: 4px; }
+  #clip-info svg { display: none; }
+  #loop-run { min-width: 54px; }
+  #speed-menu { right: -64px; }
+}
+@container (max-width: 375px) {
+  .playback .playback-row button:not(.player-menu-option),
+  #loop-save, #loop-close { min-width: 30px; padding-inline: 4px; }
+  #clip-info { order: 1; }
+  #loop-edit .line-icon:first-child { display: none; }
 }
 #timeline {
   -webkit-appearance: none;
@@ -266,8 +448,8 @@ a.icon-btn {
   display: block;
   width: 100%;
   /* Tall enough to grab; the visible bar is the track pseudo-element below. */
-  height: 16px;
-  margin: 0 0 8px;
+  height: 24px;
+  margin: 0;
   padding: 0;
   border: 0;
   background: transparent;
@@ -284,10 +466,9 @@ a.icon-btn {
 #timeline::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 13px;
-  height: 13px;
-  /* (track height - thumb height) / 2 keeps the knob centred on the bar. */
-  margin-top: -4.5px;
+  width: 10px;
+  height: 10px;
+  margin-top: -3px;
   border: 0;
   border-radius: 50%;
   background: var(--gold);
@@ -306,56 +487,7 @@ a.icon-btn {
   outline: 2px solid var(--gold);
   outline-offset: 4px;
 }
-.playback-row,
-.playback-main,
-.playback-options {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.playback-row {
-  justify-content: space-between;
-}
-.playback button,
-.playback select,
-#clock {
-  border: 0;
-  min-width: 38px;
-  height: 38px;
-  padding: 5px 10px;
-  border-radius: 20px;
-  background: var(--control);
-}
-.playback button:hover,
-.playback select:hover {
-  background: var(--control-hover);
-}
-.playback button,
-.playback select {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-}
-.playback button {
-  position: relative;
-  font-size: 22px;
-  line-height: 1;
-}
-.playback #play {
-  min-width: 60px;
-  font-size: 20px;
-}
-.playback small {
-  position: absolute;
-  font-size: 8px;
-  bottom: 5px;
-  left: 50%;
-  transform: translateX(-50%);
-}
-/* ---- Player menus ---------------------------------------------------------
-   Speed, volume and captions each open a small panel above their own button,
-   rather than cycling: four caption states and six speeds are too many to step
-   through, and a list shows what the other choices even are. */
+/* Menus open above their trigger. */
 .menu-wrap {
   position: relative;
   display: inline-flex;
@@ -401,8 +533,7 @@ a.icon-btn {
   grid-template-columns: repeat(3, 1fr);
   gap: 5px;
 }
-/* Scoped to .playback on purpose: `.playback button` sets a 38px pill at 22px type for the
-   transport controls, and it outranks a lone class selector in here. */
+
 .playback .player-menu-option {
   min-width: 0;
   height: auto;
@@ -470,39 +601,7 @@ a.icon-btn {
   background: var(--gold);
   cursor: pointer;
 }
-#captions-toggle[aria-pressed='true'] {
-  color: var(--gold);
-  background: #343020;
-}
-#clock {
-  display: inline-flex;
-  align-items: center;
-  padding-inline: 12px;
-  font-size: 13px;
-  color: #c7cacf;
-  white-space: nowrap;
-  font-variant-numeric: tabular-nums;
-}
-#speed {
-  -webkit-appearance: none;
-  appearance: none;
-  color: var(--gold);
-  /* Colours the highlighted row in the native dropdown, which is blue by default. */
-  accent-color: var(--gold);
-  padding-inline: 12px 24px;
-  text-align: center;
-  /* Two gradients form the chevron, so no image request or data URI is needed. */
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentcolor 50%),
-    linear-gradient(135deg, currentcolor 50%, transparent 50%);
-  background-position:
-    right 13px center,
-    right 9px center;
-  background-size:
-    5px 5px,
-    5px 5px;
-  background-repeat: no-repeat;
-}
+
 .player-error {
   flex-shrink: 0;
   padding: 12px 16px;
@@ -564,21 +663,7 @@ a.icon-btn {
     gap: 14px;
     padding-inline: 12px;
   }
-  .playback {
-    padding-inline: 16px;
-  }
-  .playback-row,
-  .playback-main,
-  .playback-options {
-    gap: 6px;
-  }
-  .playback #play {
-    min-width: 44px;
-  }
-  #clock {
-    font-size: 11px;
-    padding-inline: 8px;
-  }
+
   .brand {
     display: none;
   }
@@ -655,50 +740,12 @@ a.icon-btn {
   .player-wrap {
     border-radius: 9px;
   }
-  #original {
-    font-size: 18px;
-  }
-  #translated {
-    font-size: 16px;
-  }
   .subtitles {
+    --en-size: 18px;
+    --zh-size: 16px;
     padding-inline: 16px;
   }
-  .playback {
-    padding: 10px 10px 14px;
-  }
-  .playback-row,
-  .playback-main,
-  .playback-options {
-    gap: 4px;
-  }
-  .playback button,
-  .playback select,
-  #clock {
-    min-width: 28px;
-    height: 32px;
-    padding-inline: 5px;
-  }
-  #speed {
-    padding-inline: 6px 18px;
-    background-position:
-      right 10px center,
-      right 7px center;
-  }
-  .playback #play {
-    min-width: 35px;
-    font-size: 15px;
-  }
-  .playback small {
-    bottom: 3px;
-  }
-  #clock {
-    font-size: 10px;
-    padding-inline: 6px;
-  }
-  #speed {
-    font-size: 11px;
-  }
+
 }
 @media (prefers-reduced-motion: reduce) {
   * {

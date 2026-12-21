@@ -118,12 +118,24 @@ export function youtubeFixture(
 }
 
 /** A real media element implementing the embedded player's documented postMessage exchange. */
-export function youtubeEmbedFixture(): string {
+export function youtubeEmbedFixture(english = true): string {
   return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;background:#151515}video{width:100%;height:100%;object-fit:contain}#native-captions{position:absolute;bottom:50px;left:25%;color:white;background:#000b;padding:4px}</style></head><body><video controls preload="auto" src="/fixture.wav"></video><div id="native-captions">Native captions should disappear</div><script>
     const video=document.querySelector('video');
     const captions=document.querySelector('#native-captions');
     window.__playerCommands=[];
     const parentOrigin=new URL(location.href).searchParams.get('origin');
+    const videoId=location.pathname.split('/').pop();
+    window.ytInitialPlayerResponse={
+      videoDetails:{videoId,title:${JSON.stringify(VIDEO_TITLE)},author:'Sidenote Test Channel',lengthSeconds:'45'},
+      captions:{playerCaptionsTracklistRenderer:{captionTracks:[{
+        vssId:'.ar',languageCode:'ar',name:{simpleText:'Arabic'},
+        baseUrl:'https://www.youtube.com/api/timedtext?v='+videoId+'&lang=ar&signature=fixture'
+      },{
+        vssId:'a.en-US',languageCode:'en-US',name:{simpleText:'English'},kind:'asr',
+        baseUrl:'https://www.youtube.com/api/timedtext?v='+videoId+'&lang=en-US&kind=asr&signature=fixture'
+      }]}}
+    };
+    if (!${english}) window.ytInitialPlayerResponse.captions.playerCaptionsTracklistRenderer.captionTracks.pop();
     let connected=false;
     function send(event,info){if(connected&&parentOrigin)parent.postMessage(JSON.stringify({event,info}),parentOrigin);}
     function report(){if(video.readyState)send('infoDelivery',{currentTime:video.currentTime,duration:video.duration,playerState:video.ended?0:video.paused?2:1,videoData:{video_id:location.pathname.split('/').pop()}});}
@@ -154,6 +166,7 @@ interface SourceCue {
 }
 interface ProviderData {
   sourceCues?: SourceCue[];
+  term?: string;
   userPreferences?: string;
   question?: string;
   retelling?: string;
@@ -176,6 +189,7 @@ export function providerTransportScript(origin: string): string {
   const install = (fixtureOrigin: string) => {
     const nativeFetch = globalThis.fetch.bind(globalThis);
     const endpoints = new Set([
+      'https://api.openai.com/v1/models',
       'https://api.openai.com/v1/chat/completions',
       'https://api.deepseek.com/chat/completions',
       'https://api.anthropic.com/v1/messages',
@@ -204,6 +218,16 @@ export async function startProvider() {
   const held = new Map<ServerResponse, () => void>();
   let mode: 'normal' | 'unauthorized' | 'hold' = 'normal';
   const server = createServer((request, response) => {
+    if (request.url === '/v1/models' && request.method === 'GET') {
+      if (request.headers.authorization === 'Bearer invalid-key') {
+        response.writeHead(401).end();
+        return;
+      }
+      response.writeHead(200, { 'Content-Type': 'application/json' }).end(
+        JSON.stringify({ data: [{ id: 'gpt-image-1' }, { id: 'gpt-4.1' }, { id: 'gpt-5.4-mini' }] }),
+      );
+      return;
+    }
     if (
       !['/v1/chat/completions', '/chat/completions', '/v1/messages'].includes(request.url ?? '') ||
       request.method !== 'POST'
@@ -276,7 +300,15 @@ export async function startProvider() {
                     ],
                     better: 'The speaker says we should check the evidence before we decide.',
                   }
-                : SUMMARY;
+                : data.term
+                  ? {
+                      term: data.term,
+                      kind: 'term',
+                      meaning: data.language === 'English'
+                        ? 'Look carefully to see whether something is true.'
+                        : '这里指仔细核实。',
+                    }
+                  : SUMMARY;
         const send = () =>
           response.writeHead(200, { 'Content-Type': 'application/json' }).end(
             JSON.stringify(

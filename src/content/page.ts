@@ -1,5 +1,6 @@
 import '../shared/zod-setup';
 import type { Reply, VideoInfo } from '../shared/types';
+import { englishTracks, isEnglish, NO_ENGLISH_CAPTIONS } from '../shared/subtitle-language';
 import { parseTranscript } from '../core/transcript';
 import { installCaptionCapture } from './caption-capture';
 import { readNativeTranscript } from './native-transcript';
@@ -22,7 +23,20 @@ const pageWindow = window as Window & {
   ytInitialData?: unknown;
   ytplayer?: { config?: { args?: { player_response?: unknown; raw_player_response?: unknown } } };
 };
-const capture = installCaptionCapture();
+// Only the extension's own player may answer its parent. Watch pages keep their
+// same-window bridge and never expose it to a site embedding YouTube.
+const embedId = location.pathname.match(/^\/embed\/([\w-]{11})$/)?.[1];
+const parameters = new URLSearchParams(location.search);
+const parentOrigin = parameters.get('origin') ?? '';
+const embedded = Boolean(
+  embedId &&
+  window.parent !== window &&
+  /^chrome-extension:\/\/[a-p]{32}$/.test(parentOrigin) &&
+  location.ancestorOrigins[0] === parentOrigin &&
+  parameters.get('widget_referrer') === `https://sidenote.${new URL(parentOrigin).hostname}/`,
+);
+const currentId = () => embedded ? embedId ?? null : videoIdFromUrl(location.href);
+const capture = (window === window.parent || embedded) && installCaptionCapture({ getVideoId: currentId });
 const activeFetches = new Set<AbortController>();
 let lastContentVideo: VideoInfo | null = null;
 let lastSnapshot: { id: string; data: PlayerSnapshot } | undefined;
@@ -32,9 +46,9 @@ function isAdPlaying(): boolean {
 }
 
 function getSnapshot(): { id: string; data: PlayerSnapshot | null } {
-  const id = videoIdFromUrl(location.href);
+  const id = currentId();
   if (!id) throw new Error('Open Sidenote on a YouTube watch page.');
-  const player = document.querySelector<YouTubePlayer>('#movie_player');
+  const player = document.querySelector<YouTubePlayer>('#movie_player, .html5-video-player');
   let playerData: unknown;
   try {
     playerData = player?.getPlayerResponse?.();
@@ -54,7 +68,10 @@ function getSnapshot(): { id: string; data: PlayerSnapshot | null } {
   ]
     .map((value) => parsePlayerResponse(value, id))
     .filter((value): value is PlayerSnapshot => value !== null);
-  const data = candidates.find((value) => value.tracks.length) || candidates[0];
+  const data =
+    candidates.find((value) => value.tracks.some((track) => isEnglish(track.language))) ??
+    candidates.find((value) => value.tracks.length) ??
+    candidates[0];
   const previous = lastSnapshot?.id === id ? lastSnapshot.data : undefined;
   if (data)
     lastSnapshot = {
@@ -77,7 +94,7 @@ function getVideo(): VideoInfo {
   );
   const result: VideoInfo = {
     id,
-    title: data?.title || previous?.title || document.title.replace(/ - YouTube$/, ''),
+    title: data?.title || previous?.title || (embedded ? '' : document.title.replace(/ - YouTube$/, '')),
     author: data?.author || previous?.author || '',
     url: `https://www.youtube.com/watch?v=${id}`,
     duration: advertising
@@ -91,25 +108,39 @@ function getVideo(): VideoInfo {
         ? video.currentTime
         : 0,
     paused: advertising || (video?.paused ?? true),
-    tracks: data?.tracks.map(({ baseUrl: _baseUrl, ...track }) => track) || previous?.tracks || [],
+    tracks: data
+      ? englishTracks(data.tracks).map(({ baseUrl: _baseUrl, ...track }) => track)
+      : previous?.tracks || [],
   };
   if (!advertising) lastContentVideo = result;
   return result;
 }
 
 async function getTranscript(trackId?: string) {
-  const { id, data } = getSnapshot();
-  const tracks = data?.tracks || [];
-  const track = trackId
-    ? tracks.find((item) => item.id === trackId)
-    : tracks.find((item) => !item.automatic) || tracks[0];
+  if (!capture) throw new Error('Open this video in Sidenote.');
+  const snapshot = getSnapshot();
+  const { id } = snapshot;
+  let { data } = snapshot;
+  if (embedded) {
+    // The frame loads before the player publishes its caption tracks.
+    const deadline = Date.now() + 8000;
+    while (!data?.tracks.length && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 250));
+      data = getSnapshot().data;
+    }
+  }
+  const tracks = englishTracks(data?.tracks ?? [], trackId);
   const controller = new AbortController();
   activeFetches.add(controller);
   const timeout = setTimeout(() => controller.abort(), 28_000);
   try {
-    const cached = capture.get(id, track);
-    if (cached && (!trackId || track)) return cached;
-    if (track) {
+    if (!tracks.length && !trackId) {
+      const cached = capture.get(id);
+      if (cached && isEnglish(cached.language)) return cached;
+    }
+    for (const track of tracks) {
+      const cached = capture.get(id, track);
+      if (cached && isEnglish(cached.language)) return cached;
       try {
         // Preserve YouTube's signed URL. Format changes can invalidate a native request.
         const response = await fetch(track.baseUrl, {
@@ -122,7 +153,7 @@ async function getTranscript(trackId?: string) {
         const raw = await response.text();
         if (!raw.trim() || raw.length > 10_000_000 || !parseTranscript(raw).length)
           throw new Error('The subtitle endpoint returned an empty body');
-        if (videoIdFromUrl(location.href) !== id) throw new Error('The video changed');
+        if (currentId() !== id) throw new Error('The video changed');
         return {
           videoId: id,
           language: track.language,
@@ -131,20 +162,21 @@ async function getTranscript(trackId?: string) {
         };
       } catch {
         // An empty 200 is what a fetch without the player's proof-of-origin token now gets.
-        if (controller.signal.aborted || videoIdFromUrl(location.href) !== id)
+        if (controller.signal.aborted || currentId() !== id)
           throw new Error('The video changed, or reading was cancelled');
       }
       // The player's own request carries that token. Asking it beats scraping the transcript
       // panel, which a background tab may never render.
       const played = await captionsViaPlayer(
-        document.querySelector<YouTubePlayer>('#movie_player'),
+        document.querySelector<YouTubePlayer>('#movie_player, .html5-video-player'),
         capture,
         id,
         track,
         controller.signal,
       );
-      if (played && videoIdFromUrl(location.href) === id) return played;
+      if (played && currentId() === id) return played;
     }
+    if (embedded) throw new Error(NO_ENGLISH_CAPTIONS);
     return await readNativeTranscript(id, trackId, controller.signal);
   } catch (error) {
     if (controller.signal.aborted)
@@ -185,17 +217,20 @@ async function run(request: PageRequest): Promise<unknown> {
 }
 
 window.addEventListener('message', (event: MessageEvent<unknown>) => {
-  if (event.source !== window || event.origin !== location.origin) return;
+  const peer = embedded ? window.parent : window;
+  const origin = embedded ? parentOrigin : location.origin;
+  if (event.source !== peer || event.origin !== origin) return;
   const result = parsePageRequest(event.data);
   if (!result.success) return;
   const { id, request } = result.data;
+  if (embedded && request.type === 'player:command') return;
   void run(request).then(
     (data) => send({ ok: true, data }),
     (error: unknown) =>
       send({ ok: false, error: error instanceof Error ? error.message : 'The player command failed.' }),
   );
   function send(reply: Reply<unknown>) {
-    window.postMessage({ channel: RESPONSE_CHANNEL, id, reply }, location.origin);
+    peer.postMessage({ channel: RESPONSE_CHANNEL, id, reply }, origin);
   }
 });
 
@@ -205,5 +240,5 @@ document.addEventListener('yt-navigate-start', () => {
 window.addEventListener('pagehide', (event) => {
   if (event.persisted) return;
   for (const controller of activeFetches) controller.abort();
-  capture.dispose();
+  if (capture) capture.dispose();
 });

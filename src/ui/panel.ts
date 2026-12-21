@@ -1,10 +1,12 @@
 import '../shared/zod-setup';
 import { LISTENER_ICON } from '../shared/listener-icon';
 import { MASCOT_AVATAR, MASCOT_LOADING } from './mascot';
+import { clipTime, cueRange, practiceKey, validSegment, type Segment } from './practice';
 import { buildSrt, buildSubtitleMarkdown, subtitleLines } from '../core/exports';
-import { findCueIndex, formatTime, parseTranscript } from '../core/transcript';
+import { findCueIndex, formatTime, parseTranscript, studySentences } from '../core/transcript';
 import { getOriginPattern } from '../shared/endpoint';
 import { getProvider, PROVIDERS } from '../shared/providers';
+import { isEnglish, NO_ENGLISH_CAPTIONS, TRANSLATION_LANGUAGE } from '../shared/subtitle-language';
 import { SUBSCRIPTION_ENABLED } from '../shared/hosted';
 import { watchUrl } from '../shared/youtube';
 import type {
@@ -38,6 +40,7 @@ import type {
 import { cacheKey, clearCache, readCache, writeCache } from './cache';
 import {
   accountCloud,
+  MAX_CLIPS,
   pushClips,
   readClips,
   syncClips,
@@ -66,6 +69,18 @@ if (workspace) document.body.classList.add('workspace-panel');
 const rawTabId = params.get('tabId');
 const tabId = rawTabId === null ? -1 : Number(rawTabId);
 const WINDOW_SIZE = 100;
+const LIST_MODE_KEY = 'sidenote:listMode';
+
+function savedListMode(): DisplayMode {
+  try {
+    const mode = localStorage.getItem(LIST_MODE_KEY);
+    if (mode === 'original' || mode === 'translated') return mode;
+  } catch {
+    // The list still works without local storage.
+  }
+  return 'bilingual';
+}
+
 const state: {
   video?: VideoInfo;
   transcript?: Transcript;
@@ -100,7 +115,7 @@ const state: {
   activeCue: -1,
   windowStart: 0,
   displayMode: 'bilingual',
-  listMode: 'bilingual',
+  listMode: savedListMode(),
   loadVersion: 0,
   loading: false,
   librarySearch: false,
@@ -109,12 +124,12 @@ const state: {
   clips: [],
 };
 let toastTimer = 0;
-let commentSaveTimer = 0;
 let lastOverlay = '';
 let savingTranslationEngine = false;
 const attemptedTrackSets = new Set<string>();
 let lastPreferences = '';
 let testingConnection = false;
+let selectingModel = false;
 let exportingSubtitles = false;
 let connectionFormVersion = 0;
 function connectionFormChanged(): void {
@@ -548,6 +563,7 @@ function renderGlossary(): void {
 }
 
 function renderClips(): void {
+  publishClipStatus();
   const list = $('#notes-list');
   const clips = state.clips;
   list.hidden = !clips.length;
@@ -566,6 +582,11 @@ function renderClips(): void {
       jump.className = 'term-jump';
       jump.dataset.seek = String(clip.start);
       jump.textContent = `${formatTime(clip.start)} ↗`;
+      if (workspace && clip.end !== undefined) {
+        delete jump.dataset.seek;
+        jump.dataset.playClip = clip.id;
+        jump.textContent = `↻ Loop  ${clipTime(clip.start)} – ${clipTime(clip.end)}`;
+      }
       const remove = document.createElement('button');
       remove.className = 'text-button clip-remove';
       remove.dataset.unclip = noteRef(state.video?.id ?? '', clip.id);
@@ -606,14 +627,13 @@ const cloud = accountCloud;
  * machine's copy first so the list paints at once, then the account's if that one is newer.
  */
 async function loadClips(videoId: string): Promise<void> {
+  let displayed = state.clips;
   const show = (clips: Clip[]) => {
-    // Which video these belong to is the only thing that can make them stale. loadVersion counts
-    // transcript loads, and updateVideo() starts one right after calling this — so guarding on it
-    // discarded every result, and a video's notes never came back after it was reopened.
-    if (state.video?.id !== videoId) return;
+    // Transcript loads are independent. Only replace the list if it hasn't been edited since.
+    if (state.video?.id !== videoId || displayed !== state.clips) return;
     // Re-rendering an unchanged list would take focus from a comment being typed.
     if (JSON.stringify(clips) === JSON.stringify(state.clips)) return;
-    state.clips = clips;
+    displayed = state.clips = clips;
     renderClips();
   };
   show(await readClips(videoId));
@@ -633,18 +653,25 @@ async function clipsOf(videoId: string): Promise<Clip[]> {
 }
 
 async function saveClips(videoId: string, clips: Clip[]): Promise<void> {
-  if (videoId === state.video?.id) state.clips = clips;
-  renderClips();
-  await writeClips(videoId, clips);
+  if (videoId === state.video?.id) {
+    state.clips = clips;
+    renderClips();
+  }
+  try {
+    await writeClips(videoId, clips);
+  } catch (error) {
+    // A quota error can happen before the notes write or while updating the index.
+    const saved = await readClips(videoId);
+    if (videoId === state.video?.id && state.clips === clips) {
+      state.clips = saved;
+      renderClips();
+    }
+    throw error;
+  }
   // Already safe on this machine. If the upload fails, the next sync finds these newer and retries.
   void pushClips(videoId, cloud).catch(() => undefined);
   // And the account's index learns what this video now holds, so another machine sees it too.
   void syncNoteIndex(cloud).catch(() => undefined);
-}
-
-async function persistClips(): Promise<void> {
-  if (!state.video) return;
-  await saveClips(state.video.id, state.clips);
 }
 
 async function removeClip(ref: string): Promise<void> {
@@ -660,7 +687,7 @@ async function removeClip(ref: string): Promise<void> {
 async function editComment(ref: string, comment: string): Promise<void> {
   const [videoId = '', id = ''] = ref.split('|');
   if (!videoId || !id) return;
-  const clips = await clipsOf(videoId);
+  const clips = videoId === state.video?.id ? state.clips : await readClips(videoId);
   const clip = clips.find((item) => item.id === id);
   if (!clip || clip.comment === comment) return;
   await saveClips(
@@ -675,26 +702,30 @@ async function addClip(
   text: string,
   translation: string,
   comment = '',
+  end?: number,
 ): Promise<void> {
   if (!state.video || !text.trim()) return;
-  const kept = state.clips.find((clip) => clip.start === start && clip.text === text);
+  const kept = end === undefined
+    ? state.clips.find((clip) => clip.start === start && clip.end === undefined && clip.text === text)
+    : savedRange({ start, end });
   if (kept) {
     // Explaining a line that is already a note is worth something: it fills in what was empty.
     if (!comment || kept.comment) {
       toast('Already in your notes');
       return;
     }
-    kept.comment = comment;
-    renderClips();
-    await persistClips();
+    await editComment(noteRef(state.video.id, kept.id), comment);
     toast('Added the AI explanation to this note');
     return;
   }
-  state.clips = [
+  if (state.clips.length >= MAX_CLIPS)
+    throw new Error('This video has reached the note limit. Delete a note before saving a clip.');
+  const clips = [
     ...state.clips,
     {
       id: crypto.randomUUID(),
       start,
+      ...(end === undefined ? {} : {end}),
       text: text.trim(),
       translation: translation.trim(),
       comment,
@@ -703,9 +734,42 @@ async function addClip(
       videoTitle: state.video.title,
     },
   ].sort((a, b) => a.start - b.start);
-  renderClips();
-  await persistClips();
-  toast('Saved to notes');
+  await saveClips(state.video.id, clips);
+  toast(end === undefined ? 'Saved to notes' : 'Clip saved to Notes');
+}
+
+function savedRange(range: Segment) {
+  return state.clips.find((clip) => clip.start === range.start && clip.end === range.end);
+}
+
+async function toggleBookmark(range: Segment) {
+  const clip = savedRange(range);
+  if (!clip) return saveRange(range);
+  if (!state.video) return;
+
+  if (clip.comment.trim()) {
+    const note = { ...clip };
+    delete note.end;
+    await saveClips(state.video.id, state.clips.map((item) => (item === clip ? note : item)));
+    toast('Bookmark removed. Your note was kept.');
+  } else {
+    const editor = document.querySelector<HTMLTextAreaElement>('#explain-panel-body .note-comment');
+    if (editor?.dataset.comment === noteRef(state.video.id, clip.id)) closeExplainPanel();
+    await saveClips(state.video.id, state.clips.filter((item) => item !== clip));
+    toast('Bookmark removed');
+  }
+}
+
+async function saveRange(range: Segment) {
+  const cues = state.transcript?.cues.filter((cue) => overlaps(cue, range)) ?? [];
+  const text =
+    cues.map((cue) => cue.text).join(' ') ||
+    `Clip · ${clipTime(range.start)} – ${clipTime(range.end)}`;
+  const translation = cues
+    .map((cue) => state.translations[cue.id])
+    .filter(Boolean)
+    .join(' ');
+  await addClip(range.start, text, translation, '', range.end);
 }
 
 async function clipActiveCue(): Promise<void> {
@@ -761,8 +825,7 @@ async function restoreSavedResults(version: number): Promise<void> {
   const video = state.video;
   const transcript = state.transcript;
   if (!settings || !video || !transcript || !aiReady(settings)) return;
-  const language = $<HTMLSelectElement>('#target-language').value;
-  const context = { video, transcript, language };
+  const context = { video, transcript, language: TRANSLATION_LANGUAGE };
   const requests: AiRequest[] = [
     { task: 'guide', ...context },
     { task: 'glossary', ...context },
@@ -829,7 +892,10 @@ async function command(command: PlayerCommand): Promise<void> {
 }
 
 async function seek(time: number): Promise<void> {
+  resumeFollowing();
   await command({ action: 'seek', time });
+  // The embedded player publishes the effective target, which may be clamped to the clip.
+  if (workspace) return;
   if (state.video) state.video.currentTime = time;
   // The page clears the previous overlay on seek, even when the cue stays the same.
   lastOverlay = '';
@@ -854,12 +920,7 @@ function showTab(tab: Tab): void {
     $(`#view-${name}`).hidden = name !== tab;
   }
   closeExport();
-  // Coming back to the subtitles means wanting to read along again: whatever turned following off
-  // — a scroll to look something up, a page button — was about the visit that just ended.
-  if (tab === 'transcript') {
-    setFollow(true);
-    followCurrent();
-  }
+  if (tab === 'transcript') resumeFollowing();
 }
 
 function resetResults(): void {
@@ -902,6 +963,8 @@ function resetVideo(): void {
 
 function updateVideo(video: VideoInfo): void {
   const changed = state.video?.id !== video.id;
+  const resumed = state.video?.paused && !video.paused;
+  const jumped = Math.abs((state.video?.currentTime ?? video.currentTime) - video.currentTime) > 1.5;
   if (changed) resetVideo();
   const tracksChanged = JSON.stringify(state.video?.tracks) !== JSON.stringify(video.tracks);
   state.video = video;
@@ -915,18 +978,10 @@ function updateVideo(video: VideoInfo): void {
   $('#video-title').textContent = video.title;
   $('#video-author').textContent = video.author || 'YouTube';
   $('#video-duration').textContent = video.duration > 0 ? formatTime(video.duration) : 'Length unknown';
-  if (changed || tracksChanged) {
-    const select = $<HTMLSelectElement>('#track-select');
-    const previous = select.value;
-    select.replaceChildren(new Option('Choose automatically', ''));
-    for (const track of video.tracks) {
-      select.add(new Option(track.name + (track.automatic ? ' · auto' : ''), track.id));
-    }
-    if (video.tracks.some((track) => track.id === previous)) select.value = previous;
-  }
   if (changed) void loadTranscript();
   else {
     updatePlayback();
+    if (resumed || jumped) resumeFollowing();
     if (tracksChanged) recoverTranscriptIfAvailable();
   }
 }
@@ -945,11 +1000,7 @@ async function loadTranscript(): Promise<void> {
     $('#transcript-list').innerHTML =
       '<div class="empty"><div class="empty-mark">CC</div><h2>Reading subtitles</h2><p>Reading the full subtitle track from this video…</p></div>';
   try {
-    const transcript = await send<Transcript>({
-      type: 'transcript:get',
-      tabId,
-      trackId: $<HTMLSelectElement>('#track-select').value || undefined,
-    });
+    const transcript = await send<Transcript>({ type: 'transcript:get', tabId });
     if (version !== state.loadVersion || video.id !== state.video?.id) return;
     installTranscript(transcript);
   } catch (error) {
@@ -969,8 +1020,19 @@ async function loadTranscript(): Promise<void> {
 }
 
 function installTranscript(transcript: Transcript): void {
+  if (!isEnglish(transcript.language)) throw new Error(NO_ENGLISH_CAPTIONS);
+  if (transcript.source === 'youtube')
+    transcript = { ...transcript, cues: studySentences(transcript.cues) };
   if (!transcript.cues.length) throw new Error('The subtitle file has no usable lines.');
+  if (explainSubject) closeExplainPanel();
   state.transcript = transcript;
+  selectingClip = false;
+  clipAnchor = undefined;
+  if (workspace) {
+    $('#select-clip').hidden = false;
+    practiceMessage({cues:transcript.cues.map(({start,end})=>({start,end}))});
+  }
+  syncListControls();
   state.translations = {};
   $('#google-web-fallback').hidden = true;
   state.query = '';
@@ -978,7 +1040,9 @@ function installTranscript(transcript: Transcript): void {
   state.activeCue = -1;
   $<HTMLInputElement>('#search').value = '';
   resetResults();
-  setFollow(true);
+  clearTimeout(followTimer);
+  browsing = false;
+  paintFollow();
   $('#cue-count').textContent = String(transcript.cues.length);
   $('#source-state').textContent = transcript.source === 'import' ? 'Subtitles imported' : 'Subtitles loaded';
   const first = transcript.cues[0];
@@ -999,11 +1063,33 @@ function installTranscript(transcript: Transcript): void {
   void restoreSavedResults(version).catch(() => undefined);
 }
 
-function setFollow(follow: boolean): void {
-  state.follow = follow;
-  $('#follow-btn').classList.toggle('is-active', follow);
-  $('#follow-btn').setAttribute('aria-pressed', String(follow));
-  $('#follow-btn').textContent = follow ? 'Follow' : 'Resume follow';
+// A deliberate opt-out lasts for this session. Reading ahead is only a temporary hold.
+let browsing = false;
+let followTimer: number | undefined;
+function paintFollow() {
+  const button = $('#follow-btn');
+  const following = state.follow && !browsing && !state.query && !selectingClip;
+  button.classList.toggle('is-active', following);
+  button.setAttribute('aria-pressed', String(following));
+  button.textContent = following ? 'Follow' : 'Resume follow';
+  button.title = following ? 'Turn off automatic following' : 'Jump to the current subtitle';
+}
+
+function browseSubtitles() {
+  if (!state.follow || state.query || selectingClip) return;
+  browsing = true;
+  paintFollow();
+  clearTimeout(followTimer);
+  followTimer = window.setTimeout(() => {
+    if (!state.video?.paused) resumeFollowing();
+  }, 3500);
+}
+
+function resumeFollowing() {
+  clearTimeout(followTimer);
+  browsing = false;
+  paintFollow();
+  followCurrent();
 }
 
 /**
@@ -1177,10 +1263,10 @@ function speak(text: string, lang: string): void {
   }
 }
 
-/** The subtitle's own language, so a French video is not read out in English. */
+/** Preserve the English accent when the source supplies a region. */
 function speechLang(): string {
-  const language = state.transcript?.language?.trim() || 'en';
-  return language.toLowerCase().startsWith('en') && !language.includes('-') ? 'en-US' : language;
+  const language = state.transcript?.language.replace('_', '-');
+  return language?.includes('-') ? language : 'en-US';
 }
 
 function speakButton(text: string, label: string): HTMLButtonElement {
@@ -1193,18 +1279,49 @@ function speakButton(text: string, label: string): HTMLButtonElement {
   return button;
 }
 
-/** What the drawer is explaining, so a reply for something else can no longer overwrite it. */
-let explainSubject:
-  | {
-      term: string;
-      cue: number;
-      mode: ExplainMode;
-      /** From a dictionary, in a moment. */
-      entry?: WordEntry;
-      /** From the model, a second or two later: which of those senses this line is using. */
-      explanation?: Explanation;
-    }
-  | undefined;
+/** Keep the user's selection available even while the explanation is loading or unavailable. */
+function wordHead(term: string): HTMLElement {
+  const head = document.createElement('div');
+  head.className = 'word-head';
+  const name = document.createElement('h2');
+  name.className = 'word-name';
+  name.textContent = term;
+  const actions = document.createElement('span');
+  actions.className = 'word-actions';
+  const copy = document.createElement('button');
+  copy.type = 'button';
+  copy.title = `Copy “${term}”`;
+  copy.setAttribute('aria-label', copy.title);
+  copy.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${cueIcons['copy-cue']}</svg>`;
+  copy.addEventListener('click', () => {
+    void copyText(term, 'Copied').catch(() => toast('Could not copy. Select the text and copy it manually.'));
+  });
+  const link = document.createElement('a');
+  const url = new URL('https://dictionary.cambridge.org/search/english/direct/');
+  url.searchParams.set('q', term);
+  link.href = url.href;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.title = `Look up “${term}” in Cambridge Dictionary (new tab)`;
+  link.setAttribute('aria-label', link.title);
+  link.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M14 4h6v6m0-6L10 14m0-9H5a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-5"/></svg>';
+  actions.append(speakButton(term, `Read “${term}” aloud`), copy, link);
+  head.append(name, actions);
+  return head;
+}
+
+type ExplainLanguage = 'English' | '简体中文';
+interface ExplainSubject {
+  term: string;
+  cue: number;
+  mode: ExplainMode;
+  language: ExplainLanguage;
+  answers: Partial<Record<ExplainLanguage, Explanation>>;
+  failure?: string;
+  /** The Chinese dictionary is fetched on demand. Null means it is still loading. */
+  entry?: WordEntry | null;
+}
+let explainSubject: ExplainSubject | undefined;
 
 /** One mark per kind of answer, so the drawer says what it is before its content loads. */
 const DRAWER_HEADS = {
@@ -1224,6 +1341,7 @@ const DRAWER_HEADS = {
 
 function setDrawerHead(kind: keyof typeof DRAWER_HEADS): void {
   const head = DRAWER_HEADS[kind];
+  $('#explain-language').hidden = kind === 'note';
   $('#explain-panel-title').textContent = head.title;
   $('#explain-panel-icon').innerHTML = `<svg viewBox="0 0 20 20">${head.icon}</svg>`;
 }
@@ -1247,7 +1365,8 @@ function sourceQuote(cue: Cue): HTMLElement {
   text.className = 'explain-source-text';
   text.textContent = cue.text;
   quote.append(time, text);
-  const translation = state.translations[cue.id];
+  const translation =
+    explainSubject?.language === TRANSLATION_LANGUAGE && state.translations[cue.id];
   if (translation) {
     const line = document.createElement('span');
     line.className = 'explain-source-translation';
@@ -1319,16 +1438,11 @@ function occurrenceRow(spots: number[]): HTMLElement {
 function renderExplanation(
   explanation: Explanation,
   cue: Cue | undefined,
-  mode: ExplainMode,
+  { mode, term }: ExplainSubject,
 ): void {
   const parts: HTMLElement[] = [];
   if (mode !== 'sentence') {
-    const head = document.createElement('div');
-    head.className = 'word-head';
-    const name = document.createElement('h2');
-    name.className = 'word-name';
-    name.textContent = explanation.term;
-    head.append(name, speakButton(explanation.term, `Read “${explanation.term}” aloud`));
+    const head = wordHead(term);
     if (explanation.phonetic) {
       const phonetic = document.createElement('span');
       phonetic.className = 'word-phonetic';
@@ -1372,7 +1486,7 @@ function renderExplanation(
     block.append(heading, ...senses.map(renderSense));
     parts.push(block);
   }
-  const spots = mode === 'sentence' ? [] : occurrences(explanation.term);
+  const spots = mode === 'sentence' ? [] : occurrences(term);
   if (spots.length > 1) parts.push(occurrenceRow(spots));
   $('#explain-panel-body').replaceChildren(...parts);
 }
@@ -1400,20 +1514,13 @@ function explainBlock(label: string, ...body: HTMLElement[]): HTMLElement {
   return block;
 }
 
-/**
- * Painted as soon as a word is clicked and again as each half lands: the dictionary entry, which
- * takes a moment, and the model's line about which sense this sentence uses, which takes longer.
- * Waiting for both before showing anything is what made a lookup feel slow.
- */
-function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | undefined): void {
-  const { term, entry, explanation } = subject;
+/** The Chinese dictionary and the contextual explanation can arrive in either order. */
+function renderWordCard(subject: ExplainSubject, cue: Cue | undefined): void {
+  const { term, language, failure } = subject;
+  const explanation = subject.answers[language];
+  const entry = language === '简体中文' ? subject.entry : undefined;
   const parts: HTMLElement[] = [];
-  const head = document.createElement('div');
-  head.className = 'word-head';
-  const name = document.createElement('h2');
-  name.className = 'word-name';
-  name.textContent = explanation?.term || term;
-  head.append(name, speakButton(term, `Read “${term}” aloud`));
+  const head = wordHead(term);
   if (entry?.phonetic) {
     const phonetic = document.createElement('span');
     phonetic.className = 'word-phonetic';
@@ -1428,18 +1535,11 @@ function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | 
   }
   parts.push(head);
   if (cue) parts.push(sourceQuote(cue));
+  const meaning = explanation?.meaning || failure;
   parts.push(
-    explainBlock(
-      'In this line',
-      explanation
-        ? (() => {
-            const meaning = document.createElement('p');
-            meaning.className = 'explain-meaning';
-            meaning.textContent = explanation.meaning;
-            return meaning;
-          })()
-        : waitingLine('AI is reading how this line uses it'),
-    ),
+    meaning
+      ? explainSection('In this line', meaning)
+      : explainBlock('In this line', waitingLine('AI is reading how this line uses it')),
   );
   const senses = entry?.senses ?? [];
   if (senses.length)
@@ -1466,7 +1566,8 @@ function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | 
         }),
       ),
     );
-  else if (!entry) parts.push(explainBlock('Dictionary', skeletonLine('70%'), skeletonLine('52%')));
+  else if (entry === null)
+    parts.push(explainBlock('Dictionary', skeletonLine('70%'), skeletonLine('52%')));
   const spots = occurrences(term);
   if (spots.length > 1) parts.push(occurrenceRow(spots));
   $('#explain-panel-body').replaceChildren(...parts);
@@ -1476,26 +1577,9 @@ function renderWordCard(subject: NonNullable<typeof explainSubject>, cue: Cue | 
  * The shape of the answer, sweeping while it is fetched: for a word, its own name is already
  * known, so it is shown for real and only what is still unknown is drawn as a placeholder.
  */
-function explainSkeleton(
-  term: string,
-  mode: ExplainMode,
-): { parts: HTMLElement[]; fail: (message: string) => void } {
+function explainSkeleton(mode: ExplainMode): HTMLElement[] {
   const parts: HTMLElement[] = [];
-  const status = document.createElement('p');
-  status.className = 'explain-waiting';
-  status.textContent = mode === 'sentence' ? 'Explaining this line' : 'Looking it up';
-  if (mode !== 'sentence') {
-    const head = document.createElement('div');
-    head.className = 'word-head';
-    const name = document.createElement('h2');
-    name.className = 'word-name';
-    name.textContent = term;
-    const chip = document.createElement('span');
-    chip.className = 'skeleton skeleton-chip';
-    head.append(name, chip);
-    parts.push(head);
-  }
-  parts.push(status);
+  parts.push(waitingLine(mode === 'sentence' ? 'Explaining this line' : 'Looking it up'));
   const body = document.createElement('div');
   body.append(skeletonLine('100%'), skeletonLine('92%'), skeletonLine('60%'));
   parts.push(body);
@@ -1507,86 +1591,92 @@ function explainSkeleton(
       parts.push(card);
     }
   }
-  return {
-    parts,
-    fail: (message: string) => {
-      status.className = 'explain-meaning';
-      status.textContent = message;
-      for (const part of parts) if (part !== status && !part.contains(status)) part.remove();
-    },
-  };
+  return parts;
 }
 
-/**
- * One explanation, waiting where the answer will appear rather than over the video: the drawer
- * slides in with the line already in it, and the placeholder is replaced in place.
- */
-async function explainInPanel(term: string, cueIndex: number, mode: ExplainMode): Promise<void> {
-  const cues = state.transcript?.cues;
-  if (!cues || !state.video || !state.transcript || !term.trim()) return;
-  hideExplain();
-  const subject: NonNullable<typeof explainSubject> = { term, cue: cueIndex, mode };
-  explainSubject = subject;
-  renderTranscript();
-  const cue = cues[cueIndex];
-  $('#explain-panel').classList.add('is-open');
-  setDrawerHead(mode === 'sentence' ? 'sentence' : 'word');
-  let waiting: { parts: HTMLElement[]; fail: (message: string) => void } | undefined;
-  if (mode === 'word') {
-    renderWordCard(subject, cue);
-    // The dictionary half owes nothing to the model and arrives in a fraction of the time.
-    void lookupWord(
-      term,
-      $<HTMLSelectElement>('#target-language').value,
-      new AbortController().signal,
-    )
-      .then((entry) => {
-        if (explainSubject !== subject) return;
-        subject.entry = entry;
-        renderWordCard(subject, cue);
-      })
-      .catch(() => {
-        if (explainSubject === subject && !subject.entry) {
-          subject.entry = { translation: '', phonetic: '', senses: [] };
-          renderWordCard(subject, cue);
-        }
-      });
-  } else {
-    waiting = explainSkeleton(term, mode);
-    $('#explain-panel-body').replaceChildren(...(cue ? [sourceQuote(cue)] : []), ...waiting.parts);
+function renderSubject(subject: ExplainSubject): void {
+  const { mode, term, language, answers, failure } = subject;
+  const cue = state.transcript?.cues[subject.cue];
+  const answer = answers[language];
+  if (mode === 'word') renderWordCard(subject, cue);
+  else if (answer) renderExplanation(answer, cue, subject);
+  else {
+    const parts = failure ? [explainSection('Explanation', failure)] : explainSkeleton(mode);
+    if (cue) parts.unshift(sourceQuote(cue));
+    if (mode !== 'sentence') parts.unshift(wordHead(term));
+    $('#explain-panel-body').replaceChildren(...parts);
   }
-  $('#explain-panel-body').scrollTop = 0;
-  const centre = cueIndex >= 0 ? cueIndex : 0;
+}
+
+// The panel runs one AI job at a time. A quick language switch can show the dictionary
+// immediately, then use the job slot when the previous explanation finishes.
+let explanationQueue = Promise.resolve();
+
+async function loadExplanation(subject: ExplainSubject, language: ExplainLanguage): Promise<void> {
+  const { video, transcript } = state;
+  if (!video || !transcript || explainSubject !== subject) return;
+  if (subject.language !== language || subject.answers[language]) return;
+  const centre = Math.max(0, subject.cue);
   const result = await run({
     task: 'explain',
-    video: state.video,
-    // A window around the selection: enough context to be specific, small enough to be quick.
-    transcript: { ...state.transcript, cues: cues.slice(Math.max(0, centre - 8), centre + 9) },
-    term: term.slice(0, 600),
-    mode,
-    language: $<HTMLSelectElement>('#target-language').value,
+    video,
+    transcript: { ...transcript, cues: transcript.cues.slice(Math.max(0, centre - 8), centre + 9) },
+    term: subject.term.slice(0, 600),
+    mode: subject.mode,
+    language,
   });
   if (explainSubject !== subject) return;
-  const failure = state.job
-    ? 'Another task is running. Try again when it finishes.'
-    : 'No explanation this time. Try again.';
-  if (result?.task !== 'explain') {
-    if (!waiting) {
-      // The dictionary half may already be on screen; only the model's line is missing.
-      subject.explanation = { term, kind: 'term', meaning: failure };
-      renderWordCard(subject, cue);
-      return;
-    }
-    waiting.fail(failure);
-    return;
+  if (result?.task === 'explain') subject.answers[language] = result.explanation;
+  if (subject.language !== language) return;
+  if (!subject.answers[language])
+    subject.failure = state.job
+      ? 'Another task is running. Try again when it finishes.'
+      : 'No explanation this time. Try again.';
+  renderSubject(subject);
+}
+
+function showExplanation(subject: ExplainSubject, language: ExplainLanguage): Promise<void> {
+  subject.language = language;
+  subject.failure = undefined;
+  const chinese = language === '简体中文';
+  const toggle = $('#explain-language');
+  toggle.textContent = chinese ? 'EN' : '中';
+  toggle.title = chinese ? 'Show English explanation' : '查看中文翻译和解释';
+  toggle.setAttribute('aria-label', toggle.title);
+  if (chinese && subject.mode === 'word' && subject.entry === undefined) {
+    subject.entry = null;
+    void lookupWord(subject.term, language, new AbortController().signal)
+      .catch(() => ({ translation: '', phonetic: '', senses: [] }))
+      .then((entry) => {
+        subject.entry = entry;
+        if (explainSubject === subject && subject.language === language) renderSubject(subject);
+      });
   }
-  subject.explanation = result.explanation;
-  if (mode === 'word') renderWordCard(subject, cue);
-  else renderExplanation(result.explanation, cue, mode);
+  renderSubject(subject);
+  $('#explain-panel-body').scrollTop = 0;
+  if (subject.answers[language]) return Promise.resolve();
+  explanationQueue = explanationQueue
+    .then(() => loadExplanation(subject, language))
+    .catch((error: unknown) => {
+      if (explainSubject !== subject || subject.language !== language) return;
+      subject.failure = errorMessage(error);
+      renderSubject(subject);
+    });
+  return explanationQueue;
+}
+
+async function explainInPanel(term: string, cueIndex: number, mode: ExplainMode): Promise<void> {
+  if (!state.video || !state.transcript || !term.trim()) return;
+  hideExplain();
+  explainSubject = { term, cue: cueIndex, mode, language: 'English', answers: {} };
+  renderTranscript();
+  $('#explain-panel').classList.add('is-open');
+  setDrawerHead(mode === 'sentence' ? 'sentence' : 'word');
+  await showExplanation(explainSubject, 'English');
 }
 
 async function explainSelection(): Promise<void> {
-  // A selection with a space in it is a phrase, and a phrase has no dictionary entry to look up.
+  // Only single words use the inline bilingual dictionary.
   await explainInPanel(selectedTerm, selectedCue, /\s/.test(selectedTerm) ? 'term' : 'word');
 }
 
@@ -1626,6 +1716,19 @@ async function openNote(ref: string): Promise<void> {
   comment.placeholder = 'Write your thoughts…';
   comment.value = clip.comment;
   comment.dataset.comment = ref;
+  // Each editor owns its pending write. Flush it before focus moves to another note or bookmark.
+  let pending: number | undefined;
+  const flush = () => {
+    if (pending === undefined) return;
+    clearTimeout(pending);
+    pending = undefined;
+    void editComment(ref, comment.value).catch((error: unknown) => notice(errorMessage(error), true));
+  };
+  comment.addEventListener('input', () => {
+    clearTimeout(pending);
+    pending = window.setTimeout(flush, 600);
+  });
+  comment.addEventListener('blur', flush);
   const remove = document.createElement('button');
   remove.className = 'text-button clip-remove';
   remove.dataset.unclip = ref;
@@ -1666,11 +1769,12 @@ async function clipExplained(): Promise<void> {
   const subject = explainSubject;
   const cue = state.transcript?.cues[subject?.cue ?? -1];
   if (!subject || !cue) return;
+  const answer = subject.answers[subject.language];
   await addClip(
     cue.start,
     subject.mode === 'sentence' ? cue.text : subject.term,
     state.translations[cue.id] ?? '',
-    subject.explanation ? explanationNote(subject.explanation, subject.mode) : '',
+    answer ? explanationNote(answer, subject.mode) : '',
   );
 }
 
@@ -1681,12 +1785,144 @@ function applyDisplayMode(mode: DisplayMode): void {
   publishPreferences();
 }
 
+function syncListControls(): void {
+  for (const button of document.querySelectorAll<HTMLElement>('[data-list-mode]'))
+    button.setAttribute('aria-pressed', String(button.dataset.listMode === state.listMode));
+  $<HTMLSelectElement>('#display-mode').value = state.listMode;
+}
+
 /** The subtitle list on the right, independent of the caption under the video. */
 function applyListMode(mode: DisplayMode): void {
   state.listMode = mode;
-  $<HTMLSelectElement>('#display-mode').value = mode;
+  try {
+    localStorage.setItem(LIST_MODE_KEY, mode);
+  } catch {
+    // Apply the choice for this page even when it cannot be remembered.
+  }
+  syncListControls();
   renderTranscript();
   followCurrent();
+}
+
+let selectingClip = false;
+let clipAnchor: number | undefined;
+let practiceRange: Segment | undefined;
+
+function practiceMessage(message: {
+  cues?: Segment[];
+  range?: Segment;
+  key?: string;
+  anchor?: number;
+  saved?: boolean;
+}) {
+  if (workspace)
+    window.parent.postMessage({ type: 'sidenote:practice', ...message }, location.origin);
+}
+
+function publishClipStatus() {
+  if (!workspace || !practiceRange) return;
+  practiceMessage({ saved: Boolean(savedRange(practiceRange)) });
+}
+
+function overlaps(cue: Cue, range: Segment) {
+  return cue.end > range.start && cue.start < range.end;
+}
+
+function paintSelection() {
+  const button = $('#select-clip');
+  button.setAttribute('aria-pressed', String(selectingClip));
+  button.textContent = selectingClip ? 'Cancel' : 'Select';
+  const hint = $('#select-hint');
+  const cues = state.transcript?.cues;
+  const first = clipAnchor === undefined ? undefined : cues?.[clipAnchor];
+  hint.hidden = !selectingClip && !practiceRange;
+  hint.textContent = !selectingClip
+    ? 'Clip selected. Tap the scissors again to cancel.'
+    : first
+      ? `A · ${clipTime(first.start)}   Choose the last line, or tap the same line again.`
+      : 'Choose the first line of your clip.';
+  const label =
+    selectingClip && first
+      ? 'Set end and loop'
+      : !selectingClip && practiceRange
+        ? 'Cancel clip'
+        : 'Set clip start';
+  for (const line of document.querySelectorAll<HTMLElement>('.cue[data-cue]')) {
+    const index = Number(line.dataset.cue);
+    const cue = cues?.[index];
+    const selected = selectingClip
+      ? index === clipAnchor
+      : Boolean(cue && practiceRange && overlaps(cue, practiceRange));
+    line.classList.toggle('in-clip', selected);
+    const scissors = line.parentElement?.querySelector<HTMLButtonElement>('[data-cut]');
+    if (scissors) {
+      scissors.title = label;
+      scissors.setAttribute('aria-label', label);
+    }
+    const number = line.querySelector<HTMLElement>('.cue-number');
+    if (number && cue) {
+      const a = selected && (selectingClip || (practiceRange && cue.start <= practiceRange.start));
+      const b = selected && !selectingClip && practiceRange && cue.end >= practiceRange.end;
+      number.classList.toggle('boundary', Boolean(a || b));
+      number.textContent = a ? (b ? 'A–B' : 'A') : b ? 'B' : String(index + 1);
+    }
+  }
+}
+
+function cutLine(index: number) {
+  if (!selectingClip && practiceRange) {
+    clipAnchor = undefined;
+    practiceMessage({ key: 'escape' });
+    return;
+  }
+  if (!selectingClip) {
+    selectingClip = true;
+    clipAnchor = undefined;
+    hideExplain();
+    window.getSelection()?.removeAllRanges();
+    paintFollow();
+  }
+  loopLines(index, false);
+}
+
+function loopLines(index: number, extend: boolean) {
+  const cues = state.transcript?.cues;
+  if (!cues?.[index]) return;
+  if (selectingClip && clipAnchor === undefined) {
+    clipAnchor = index;
+    paintSelection();
+    practiceMessage({ anchor: cues[index].start });
+    return;
+  }
+  const from =
+    selectingClip || extend
+      ? (clipAnchor ?? (state.activeCue >= 0 ? state.activeCue : index))
+      : index;
+  const range = cueRange(cues, from, index);
+  if (!range) return;
+  selectingClip = false;
+  clipAnchor = from;
+  practiceRange = range;
+  window.getSelection()?.removeAllRanges();
+  paintSelection();
+  clearTimeout(followTimer);
+  browsing = false;
+  paintFollow();
+  practiceMessage({ range });
+}
+
+const cueIcons = {
+  cut: '<circle cx="6" cy="6" r="3.25"/><circle cx="6" cy="18" r="3.25"/><path d="m8.4 8.3 12 11.2M8.4 15.7 20.4 4.5"/>',
+  loop: '<path d="m16 2 4 4-4 4M4 11V9a3 3 0 0 1 3-3h13m-12 8-4 4 4 4m12-9v2a3 3 0 0 1-3 3H4"/>',
+  'copy-cue': '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/>',
+  'explain-cue':
+    '<path d="M10 3c0 5.6 2.4 8 8 8-5.6 0-8 2.4-8 8 0-5.6-2.4-8-8-8 5.6 0 8-2.4 8-8ZM19 2v5m-2.5-2.5h5M19 16v5m-2.5-2.5h5"/>',
+};
+
+function cueAction(icon: keyof typeof cueIcons, index: number, label: string) {
+  return `<button data-${icon}="${index}" title="${label}" aria-label="${label}">
+    <svg viewBox="0 0 24 24" aria-hidden="true">${cueIcons[icon]}</svg>
+  </button>`;
 }
 
 function renderTranscript(): void {
@@ -1722,8 +1958,25 @@ function renderTranscript(): void {
       !original && !translated
         ? '<span class="translation">No translation yet. Use Translate all in the subtitle settings.</span>'
         : '';
+    const time = formatTime(cue.start);
+    const active = index === state.activeCue;
+    const practice = workspace
+      ? cueAction('cut', index, 'Set clip start') +
+        cueAction('loop', index, 'Loop line at ' + time)
+      : '';
     parts.push(
-      `<div class="cue-row"><button class="cue${index === state.activeCue ? ' active' : ''}" data-cue="${index}" data-seek="${cue.start}"${index === state.activeCue ? ' aria-current="true"' : ''}><time>${formatTime(cue.start)}</time>${original}${translated}${pending}</button><button class="cue-copy cue-explain" data-explain-cue="${index}" title="Ask AI to explain this line" aria-label="Ask AI to explain this line">✦</button><button class="cue-copy" data-copy-cue="${index}" title="Copy the line" aria-label="Copy this line">⧉</button></div>`,
+      `<div class="cue-row">
+        <button class="cue${active ? ' active' : ''}" data-cue="${index}" data-seek="${cue.start}"${active ? ' aria-current="true"' : ''}>
+          <span class="cue-number" aria-hidden="true">${index + 1}</span>
+          ${original}${translated}${pending}
+          <time>${time} – ${formatTime(cue.end)}</time>
+        </button>
+        <div class="cue-actions">
+          ${practice}
+          ${cueAction('copy-cue', index, 'Copy this line')}
+          ${cueAction('explain-cue', index, 'Ask AI to explain this line')}
+        </div>
+      </div>`,
     );
   }
   if (state.windowStart + WINDOW_SIZE < indices.length)
@@ -1731,10 +1984,29 @@ function renderTranscript(): void {
   $('#transcript-list').innerHTML =
     parts.join('') ||
     '<div class="empty"><h2>No matching subtitles</h2><p>Try another word, or clear the search to see them all.</p><button class="button" data-search-clear>Clear search</button></div>';
+  if (workspace) paintSelection();
+  scheduleFollow();
+}
+
+let followFrame = 0;
+function scheduleFollow() {
+  if (followFrame) return;
+  followFrame = requestAnimationFrame(() => {
+    followFrame = 0;
+    followCurrent();
+  });
 }
 
 function followCurrent(): void {
-  if (!state.follow || state.query || state.activeCue < 0 || state.tab !== 'transcript') return;
+  if (
+    !state.follow ||
+    browsing ||
+    selectingClip ||
+    state.query ||
+    state.activeCue < 0 ||
+    state.tab !== 'transcript'
+  )
+    return;
   let target = document.querySelector<HTMLElement>(`[data-cue="${state.activeCue}"]`);
   if (!target) {
     state.windowStart = Math.max(0, state.activeCue - 12);
@@ -1745,10 +2017,15 @@ function followCurrent(): void {
   const container = $('#transcript-list');
   const rect = target.getBoundingClientRect();
   const parent = container.getBoundingClientRect();
-  if (rect.top < parent.top + 25 || rect.bottom > parent.bottom - 45) {
+  const offset = rect.top - parent.top - Math.max(0, (container.clientHeight - rect.height) * 0.36);
+  if (Math.abs(offset) > 3) {
     container.scrollTo({
-      top: container.scrollTop + rect.top - parent.top - container.clientHeight / 3,
-      behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
+      top: container.scrollTop + offset,
+      behavior:
+        Math.abs(offset) > container.clientHeight ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? 'instant'
+          : 'smooth',
     });
   }
 }
@@ -1815,7 +2092,7 @@ function updateActions(): void {
       ? `Default · Google Translate, no key, nothing to download, instant; ${autoNote}.`
       : state.settings?.hasApiKey && state.settings.model
         ? `AI · your model and API credit, nearest lines first; ${autoNote}.`
-        : 'AI subtitles need a provider, a model and a key first.';
+        : 'AI subtitles need a provider and a key first.';
   const engineBusy = Boolean(state.job) || savingTranslationEngine;
   const googleTab = $<HTMLButtonElement>('#engine-google');
   const aiTab = $<HTMLButtonElement>('#engine-ai');
@@ -1824,8 +2101,6 @@ function updateActions(): void {
   googleTab.disabled = engineBusy;
   aiTab.disabled = engineBusy;
   $<HTMLButtonElement>('#reload-transcript').disabled = state.loading;
-  $<HTMLSelectElement>('#track-select').disabled = state.loading;
-  $<HTMLSelectElement>('#target-language').disabled = Boolean(state.job);
   $<HTMLButtonElement>('#settings-open').disabled = Boolean(state.job);
   // Translation paints subtitles as it goes, an explanation is a two-second aside, and a question
   // is answered inside the conversation; none of them belongs behind the full-panel waiting card.
@@ -1871,7 +2146,7 @@ function waitingHint(elapsed: number): string {
   if (jobTotal <= 1 || jobDone < 1) return 'Reading the video…';
   const remaining = (elapsed / jobDone) * (jobTotal - jobDone);
   // "116 分钟" reads as a wrong number rather than as a long wait, and it is not that precise.
-  if (remaining >= LONG_WAIT_MS) return 'This is a long video: over an hour. A faster model would cut that a lot';
+  if (remaining >= LONG_WAIT_MS) return 'Processing this video may take over an hour.';
   return `About ${formatRemaining(remaining)} left`;
 }
 
@@ -1995,7 +2270,7 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
     notice(
       settings.mode === 'hosted'
         ? 'Sign in to the hosted service to use AI.'
-        : 'Set up a provider, model and key to use AI.',
+        : 'Connect your provider with an API key to use AI.',
     );
     return;
   }
@@ -2060,7 +2335,7 @@ function aiContext(): { video: VideoInfo; transcript: Transcript; language: stri
   return {
     video: state.video,
     transcript: state.transcript,
-    language: $<HTMLSelectElement>('#target-language').value,
+    language: TRANSLATION_LANGUAGE,
   };
 }
 
@@ -2106,8 +2381,9 @@ function translationCacheInput(): Record<string, unknown> | undefined {
     kind: 'progressive-translate',
     videoId: transcript.videoId,
     source: transcript.source,
-    count: transcript.cues.length,
-    language: $<HTMLSelectElement>('#target-language').value,
+    sourceLanguage: transcript.language,
+    cues: transcript.cues,
+    language: TRANSLATION_LANGUAGE,
     engine,
     model: engine === 'ai' ? state.settings?.model || '' : 'google-chrome',
   };
@@ -2234,7 +2510,7 @@ async function translateBatchAi(cues: Cue[], signal: AbortSignal, version: numbe
         coverage: 'unknown',
         cues,
       },
-      language: $<HTMLSelectElement>('#target-language').value,
+      language: TRANSLATION_LANGUAGE,
     },
     signal,
     () => undefined,
@@ -2274,7 +2550,7 @@ async function runTranslator(): Promise<void> {
       } else {
         const { translations, failed } = await translateCuesCloud(
           batch,
-          $<HTMLSelectElement>('#target-language').value,
+          TRANSLATION_LANGUAGE,
           controller.signal,
         );
         if (controller.signal.aborted || version !== state.loadVersion) return;
@@ -2322,7 +2598,7 @@ function forceTranslateAll(): void {
   }
   if (currentEngine() === 'ai' && !engineReady('ai')) {
     openSettings();
-    notice('AI translation needs a provider, a model and a key first.');
+    notice('AI translation needs a provider and a key first.');
     return;
   }
   translateAll = true;
@@ -2339,7 +2615,7 @@ async function setEngine(engine: 'google' | 'ai'): Promise<void> {
   if (currentEngine() === engine && !translationHalted) return;
   if (engine === 'ai' && !engineReady('ai')) {
     openSettings();
-    notice('AI translation needs a provider, a model and a key first.');
+    notice('AI translation needs a provider and a key first.');
     return;
   }
   savingTranslationEngine = true;
@@ -2533,7 +2809,8 @@ function clipsMarkdown(): string {
   const lines = [`# ${video?.title ?? 'Video'} · Notes`, ''];
   if (video?.url) lines.push(`Source: ${video.url}`, '');
   for (const clip of state.clips) {
-    lines.push(`## ${formatTime(clip.start)}`, '', clip.text, '');
+    const time = clip.end !== undefined ? clipTime(clip.start) + ' – ' + clipTime(clip.end) : formatTime(clip.start);
+    lines.push(`## ${time}`, '', clip.text, '');
     if (clip.translation) lines.push(`> ${clip.translation}`, '');
     if (clip.comment.trim()) lines.push(clip.comment.trim(), '');
   }
@@ -2648,11 +2925,7 @@ function openSettings(): void {
     provider.add(legacy, 0);
   }
   provider.value = settings.provider;
-  renderProviderModels(settings.model);
   $<HTMLInputElement>('#api-key').value = '';
-  $<HTMLInputElement>('#api-key').placeholder = settings.hasApiKey
-    ? 'Key saved; leave empty to keep it'
-    : 'Enter API key';
   $<HTMLInputElement>('#remember-key').checked = settings.rememberKey;
   $('#key-status').textContent = settings.hasApiKey
     ? 'Key set, used only in the background. A new provider needs its own key.'
@@ -2743,87 +3016,87 @@ function selectedProvider() {
   return getProvider($<HTMLSelectElement>('#provider').value as AiProvider);
 }
 
-function renderProviderModels(savedModel?: string): void {
-  const provider = selectedProvider();
-  const model = $<HTMLSelectElement>('#model');
-  model.replaceChildren(
-    ...(provider?.models || []).map((item) => new Option(item.label + ' · ' + item.id, item.id)),
-  );
-  if (provider)
-    model.value = provider.models.some((item) => item.id === savedModel)
-      ? savedModel!
-      : provider.defaultModel;
-  else model.add(new Option(savedModel || 'Choose a provider first', savedModel || ''));
-  model.disabled = !provider;
-  $<HTMLButtonElement>('#save-settings').disabled = !provider;
-  $('#provider-hint').textContent = provider
-    ? (provider.note ?? 'Connects to the official service directly. Which models work depends on your account.')
-    : 'Your old setup is kept. Choose a provider and model, and enter its key, to update.';
-}
-
 function updateConnectionTest(): void {
   const saved = state.settings;
+  const test = $<HTMLButtonElement>('#test-connection');
   if (saved?.mode === 'hosted') {
-    $<HTMLButtonElement>('#test-connection').disabled = testingConnection || !saved.hasSession;
-    $('#test-connection').textContent = testingConnection
+    test.hidden = false;
+    test.disabled = testingConnection || !saved.hasSession;
+    test.textContent = testingConnection
       ? 'Checking account…'
       : saved.hasSession
         ? 'Check account status'
         : 'Sign in to check';
     return;
   }
-  const unchanged =
-    saved?.provider === $<HTMLSelectElement>('#provider').value &&
-    saved?.model === $<HTMLSelectElement>('#model').value &&
-    !$<HTMLInputElement>('#api-key').value;
-  $<HTMLButtonElement>('#test-connection').disabled =
-    testingConnection || !saved?.hasApiKey || !unchanged;
-  $('#test-connection').textContent = testingConnection
-    ? 'Connecting to the saved service…'
-    : unchanged
-      ? 'Test the saved connection'
-      : 'Save, then test this model';
+
+  const provider = selectedProvider();
+  const input = $<HTMLInputElement>('#api-key');
+  const hasKey = saved?.hasApiKey && saved.provider === provider?.id;
+  const usingSaved = hasKey && !input.value.trim();
+  input.placeholder = hasKey ? 'Key saved; leave empty to keep it' : 'Enter API key';
+  $('#provider-hint').textContent = provider
+    ? (provider.note ?? 'Connects directly to the official service.')
+    : 'Choose a provider to update your old setup.';
+  const label = provider?.models.find(item => item.id === saved?.model)?.label;
+  $('#auto-model').textContent = selectingModel
+    ? 'Checking models…'
+    : usingSaved && label ? label : 'Automatic';
+  const save = $<HTMLButtonElement>('#save-settings');
+  save.disabled = selectingModel || testingConnection || !provider || (!hasKey && !input.value.trim());
+  save.textContent = selectingModel ? 'Checking…' : usingSaved ? 'Recheck & save' : 'Connect & save';
+  test.hidden = !usingSaved;
+  test.disabled = testingConnection || selectingModel || !usingSaved;
+  test.textContent = testingConnection ? 'Testing…' : 'Test the saved connection';
+  $<HTMLButtonElement>('#clear-key').disabled = selectingModel || testingConnection;
 }
 
 async function saveSettings(): Promise<void> {
-  connectionFormVersion++;
-  const button = $<HTMLButtonElement>('#save-settings');
-  button.disabled = true;
+  if (selectingModel || testingConnection || state.settings?.mode === 'hosted') return;
+  const provider = selectedProvider();
+  if (!provider) return;
+  const input = $<HTMLInputElement>('#api-key');
+  const apiKey = input.value.trim();
+  const dialog = $<HTMLDialogElement>('#settings-dialog');
+  const version = ++connectionFormVersion;
+  const current = () => dialog.open && version === connectionFormVersion;
+  const rememberKey = $<HTMLInputElement>('#remember-key').checked;
+  selectingModel = true;
+  $('#settings-error').hidden = true;
+  updateConnectionTest();
   try {
-    if (state.job) throw new Error('Wait for the current task, or cancel it, before changing AI settings.');
-    const provider = selectedProvider();
-    if (!provider) throw new Error('Choose a provider first.');
-    const baseUrl = provider.baseUrl;
-    const model = $<HTMLSelectElement>('#model').value;
-    if (!provider.models.some((item) => item.id === model))
-      throw new Error('Choose a model for this provider.');
-    const apiKey = $<HTMLInputElement>('#api-key').value.trim();
-    // Request is directly descended from the submit gesture, before any network work.
-    const allowed = await chrome.permissions.request({ origins: [getOriginPattern(baseUrl)] });
+    if (state.job) throw new Error('Wait for the current task before changing AI settings.');
+    if (!apiKey && !(state.settings?.hasApiKey && state.settings.provider === provider.id))
+      throw new Error('Enter an API key first.');
+    const allowed = await chrome.permissions.request({ origins: [getOriginPattern(provider.baseUrl)] });
+    if (!current()) return;
     if (!allowed) throw new Error('Access to the API was not granted, so settings were not saved.');
+    const credentials = { provider: provider.id, ...(apiKey ? { apiKey } : {}) };
+    const model = await send<string>({ type: 'ai:selectModel', ...credentials });
+    // Never apply a late check to an edited key, another provider or a reopened dialog.
+    if (!current()) return;
+    const selected = provider.models.find(item => item.id === model);
+    if (!selected) throw new Error('Model check failed. Reload the extension and try again.');
     state.settings = await send<PublicSettings>({
       type: 'settings:save',
-      settings: {
-        provider: provider.id,
-        model,
-        ...(apiKey ? { apiKey } : {}),
-        rememberKey: $<HTMLInputElement>('#remember-key').checked,
-      },
+      settings: { ...credentials, model, rememberKey },
     });
-    $<HTMLInputElement>('#api-key').value = '';
-    $<HTMLDialogElement>('#settings-dialog').close();
+    if (current()) {
+      input.value = '';
+      dialog.close();
+    }
     resetResults();
     updateActions();
     translationHalted = false;
     maybeTranslate();
-    toast(
-      state.settings.hasApiKey ? 'Saved. AI is ready' : 'Preferences saved. Enter a key to use AI',
-    );
+    toast('Connected · ' + selected.label);
   } catch (error) {
+    if (!current()) return;
     $('#settings-error').hidden = false;
     $('#settings-error').textContent = errorMessage(error);
   } finally {
-    button.disabled = !selectedProvider();
+    selectingModel = false;
+    updateConnectionTest();
   }
 }
 
@@ -2845,7 +3118,7 @@ async function importTranscript(): Promise<void> {
       file.name.toLowerCase().endsWith('.vtt') ? 'vtt' : 'srt',
     );
     if (version !== state.loadVersion || state.video?.id !== videoId) return;
-    installTranscript({ videoId, language: 'auto', source: 'import', coverage: 'unknown', cues });
+    installTranscript({ videoId, language: 'en', source: 'import', coverage: 'unknown', cues });
     toast(`Imported ${cues.length} lines`);
   } finally {
     if (version === state.loadVersion) state.loading = false;
@@ -2854,20 +3127,42 @@ async function importTranscript(): Promise<void> {
 }
 
 function bindEvents(): void {
+  on('#select-clip', 'click', () => {
+    selectingClip = !selectingClip;
+    clipAnchor = undefined;
+    if (selectingClip) {
+      if (practiceRange) practiceMessage({ key: 'escape' });
+      paintFollow();
+      hideExplain();
+      window.getSelection()?.removeAllRanges();
+    }
+    paintSelection();
+    if (!selectingClip) resumeFollowing();
+  });
+  if (workspace)
+    document.addEventListener('keydown', (event) => {
+      if (
+        document.querySelector('dialog[open], #explain-panel.is-open') ||
+        state.tab !== 'transcript'
+      )
+        return;
+      const key = practiceKey(event);
+      if (key === 'escape' && selectingClip) $('#select-clip').click();
+      else if (key) practiceMessage({ key });
+    });
   on('#provider', 'change', () => {
-    renderProviderModels();
     $<HTMLInputElement>('#api-key').value = '';
-    $<HTMLInputElement>('#api-key').placeholder =
-      state.settings?.provider === selectedProvider()?.id && state.settings?.hasApiKey
-        ? 'Key saved; leave empty to keep it'
-        : 'Enter this provider’s API key';
     $('#key-status').textContent =
       state.settings?.provider === selectedProvider()?.id
         ? 'The key is used only for this provider.'
         : 'Enter this provider’s key; saving clears the previous provider’s key.';
     connectionFormChanged();
   });
-  on('#model', 'change', connectionFormChanged);
+  on('#remember-key', 'change', connectionFormChanged);
+  on('#settings-dialog', 'close', () => {
+    connectionFormVersion++;
+    $<HTMLInputElement>('#api-key').value = '';
+  });
   on('#api-key', 'input', connectionFormChanged);
   document.body.addEventListener('click', (event) => {
     const target = (event.target as Element).closest<HTMLElement>('button');
@@ -2876,10 +3171,25 @@ function bindEvents(): void {
     if (data.tab) showTab(data.tab as Tab);
     if (data.goto) showTab(data.goto as Tab);
     if (data.close) $<HTMLDialogElement>(`#${data.close}`).close();
+    if (data.playClip) {
+      const clip = state.clips.find(item => item.id === data.playClip);
+      if (clip?.end !== undefined) practiceMessage({range:{start:clip.start,end:clip.end}});
+      return;
+    }
+    if (data.cut !== undefined) {
+      cutLine(Number(data.cut));
+      return;
+    }
+    if (data.loop !== undefined) {
+      selectingClip = false;
+      loopLines(Number(data.loop), event.shiftKey);
+      return;
+    }
     if (data.seek !== undefined) {
       // A click that finished a text selection inside this element was a drag to select, not a
       // request to jump; seeking there would fight the viewer trying to copy a line.
       if (selectionInside(target)) return;
+      if(data.cue !== undefined) clipAnchor = Number(data.cue);
       void seek(Number(data.seek)).catch((error: unknown) => notice(errorMessage(error), true));
     }
     if (data.copyCue !== undefined) {
@@ -2917,16 +3227,13 @@ function bindEvents(): void {
         );
       return;
     }
-    if (data.cue !== undefined && (window.getSelection()?.isCollapsed ?? true)) {
-      const cue = state.transcript?.cues[Number(data.cue)];
-      if (cue) void seek(cue.start).catch((error: unknown) => notice(errorMessage(error), true));
-    }
     if (data.question) {
       showTab('chat');
       void ask(data.question).catch((error: unknown) => notice(errorMessage(error), true));
     }
     if (data.guide !== undefined) toggleGuide(Number(data.guide));
     if (data.guideLanguage) setGuideLanguage(data.guideLanguage as GuideLanguage);
+    if (data.listMode) applyListMode(data.listMode as DisplayMode);
     if (data.retellAttempt) {
       shownAttempt = data.retellAttempt;
       renderRetell();
@@ -2953,9 +3260,10 @@ function bindEvents(): void {
       $<HTMLInputElement>('#search').value = '';
       state.windowStart = 0;
       renderTranscript();
+      resumeFollowing();
     }
     if (data.page) {
-      setFollow(false);
+      browseSubtitles();
       state.windowStart = Math.max(0, state.windowStart + (data.page === 'next' ? 80 : -80));
       renderTranscript();
       $('#transcript-list').scrollTop = 0;
@@ -2964,7 +3272,6 @@ function bindEvents(): void {
   });
 
   on('#reload-transcript', 'click', loadTranscript);
-  on('#track-select', 'change', loadTranscript);
   on('#import-open', 'click', () => $<HTMLInputElement>('#subtitle-file').click());
   on('#subtitle-file', 'change', importTranscript);
   on('#translate-btn', 'click', () => forceTranslateAll());
@@ -2990,6 +3297,11 @@ function bindEvents(): void {
     hideExplain();
   });
   on('#explain-close', 'click', closeExplainPanel);
+  on('#explain-language', 'click', () => {
+    if (!explainSubject) return;
+    const next = explainSubject.language === 'English' ? '简体中文' : 'English';
+    return showExplanation(explainSubject, next);
+  });
   on('#explain-panel-clip', 'click', () =>
     clipExplained().catch((error: unknown) => notice(errorMessage(error), true)),
   );
@@ -2997,6 +3309,13 @@ function bindEvents(): void {
   $('#transcript-list').addEventListener(
     'click',
     (event) => {
+      const line = (event.target as Element | null)?.closest<HTMLElement>('[data-cue]');
+      if (workspace && line && (selectingClip || event.shiftKey)) {
+        event.stopPropagation();
+        event.preventDefault();
+        loopLines(Number(line.dataset.cue),event.shiftKey);
+        return;
+      }
       const original = (event.target as Element | null)?.closest<HTMLElement>('.cue .original');
       const row = original?.closest<HTMLElement>('[data-cue]');
       if (!row || !(window.getSelection()?.isCollapsed ?? true)) return;
@@ -3019,21 +3338,9 @@ function bindEvents(): void {
   on('#retell-text', 'input', () => updateRetellActions());
   on('#retell-submit', 'click', () => submitRetell());
   on('#notes-clear', 'click', async () => {
-    state.clips = [];
-    renderClips();
-    await persistClips();
+    if (!state.video) return;
+    await saveClips(state.video.id, []);
     toast('Notes cleared');
-  });
-  $('#explain-panel-body').addEventListener('input', (event) => {
-    const target = event.target as HTMLTextAreaElement;
-    const ref = target.dataset.comment;
-    if (!ref) return;
-    const comment = target.value;
-    // Typing should not write on every keystroke; the save rides the next idle callback.
-    clearTimeout(commentSaveTimer);
-    commentSaveTimer = window.setTimeout(() => {
-      void editComment(ref, comment).catch((error: unknown) => notice(errorMessage(error), true));
-    }, 600);
   });
   on('#engine-google', 'click', () => setEngine('google'));
   on('#engine-ai', 'click', () => setEngine('ai'));
@@ -3048,7 +3355,7 @@ function bindEvents(): void {
     const cue = cues?.[state.activeCue] || cues?.[0];
     if (!cue) return;
     window.open(
-      googleTranslateUrl(cue.text, $<HTMLSelectElement>('#target-language').value),
+      googleTranslateUrl(cue.text, TRANSLATION_LANGUAGE),
       '_blank',
       'noopener,noreferrer',
     );
@@ -3057,21 +3364,34 @@ function bindEvents(): void {
   on('#search', 'input', () => {
     state.query = $<HTMLInputElement>('#search').value.trim();
     state.windowStart = 0;
-    setFollow(!state.query);
     renderTranscript();
-    if (!state.query) followCurrent();
+    if (!state.query) resumeFollowing();
+    else paintFollow();
   });
   on('#follow-btn', 'click', () => {
-    setFollow(!state.follow);
-    if (state.follow) {
-      state.query = '';
-      $<HTMLInputElement>('#search').value = '';
-      renderTranscript();
-      followCurrent();
+    if (state.follow && !browsing && !state.query && !selectingClip) {
+      state.follow = false;
+      paintFollow();
+      return;
     }
+    state.follow = true;
+    selectingClip = false;
+    state.query = '';
+    $<HTMLInputElement>('#search').value = '';
+    renderTranscript();
+    resumeFollowing();
   });
+  const transcriptList = $('#transcript-list');
   for (const event of ['wheel', 'touchmove'])
-    $('#transcript-list').addEventListener(event, () => setFollow(false), { passive: true });
+    transcriptList.addEventListener(event, browseSubtitles, { passive: true });
+  transcriptList.addEventListener('pointermove', (event) => {
+    if (event.buttons === 1 && event.target === transcriptList) browseSubtitles();
+  });
+  transcriptList.addEventListener('keydown', (event) => {
+    if (['PageUp', 'PageDown', 'Home', 'End', 'ArrowUp', 'ArrowDown'].includes(event.key))
+      browseSubtitles();
+  });
+  new ResizeObserver(scheduleFollow).observe(transcriptList);
   on('#display-mode', 'change', () =>
     applyListMode($<HTMLSelectElement>('#display-mode').value as DisplayMode),
   );
@@ -3082,24 +3402,6 @@ function bindEvents(): void {
     );
   });
   on('#overlay-enabled', 'change', updatePlayback);
-  on('#target-language', 'change', async () => {
-    const targetLanguage = $<HTMLSelectElement>('#target-language').value;
-    cancelTranslator();
-    state.translations = {};
-    $('#google-web-fallback').hidden = true;
-    resetResults();
-    renderTranscript();
-    updatePlayback();
-    state.settings = await send<PublicSettings>({
-      type: 'settings:save',
-      settings: { targetLanguage },
-    });
-    updateActions();
-    const version = state.loadVersion;
-    void primeTranslations(version).finally(() => {
-      if (version === state.loadVersion) maybeTranslate();
-    });
-  });
   $('#question-form').addEventListener('submit', (event) => {
     event.preventDefault();
     const text = $<HTMLTextAreaElement>('#question').value;
@@ -3211,6 +3513,7 @@ function bindEvents(): void {
     if (event.key === 'Escape') closeExport();
   });
   window.addEventListener('pagehide', () => {
+    document.querySelector<HTMLTextAreaElement>('.note-comment:focus')?.blur();
     state.job?.abort();
     cancelTranslator();
   });
@@ -3221,9 +3524,28 @@ function bindEvents(): void {
   if (workspace)
     window.addEventListener('message', (event) => {
       if (event.source !== window.parent || event.origin !== location.origin) return;
+      if (event.data?.type === 'sidenote:practice-range') {
+        const range = event.data.range as Segment | undefined;
+        if (range && !validSegment(range)) return;
+        const action = event.data.action;
+        if (range && (action === 'save' || action === 'toggle')) {
+          const change = action === 'toggle' ? toggleBookmark(range) : saveRange(range);
+          void change.catch((cause: unknown) => notice(errorMessage(cause), true));
+        } else {
+          if (range && selectingClip) {
+            selectingClip = false;
+            clipAnchor = undefined;
+            resumeFollowing();
+          }
+          practiceRange = range;
+          paintSelection();
+          publishClipStatus();
+        }
+      }
       if (event.data?.type === 'sidenote:learning-video')
         updateVideo(event.data.video as VideoInfo);
       if (event.data?.type === 'sidenote:learning-action') {
+        if (event.data.action === 'cancel-selection' && selectingClip) $('#select-clip').click();
         if (event.data.action === 'settings') $('#settings-open').click();
         if (event.data.action === 'guide') $('#guide-open').click();
         if (event.data.action === 'lookup' && typeof event.data.value === 'string')
@@ -3264,7 +3586,7 @@ function bindGuide(): void {
     ],
     [
       'Subtitles follow the video',
-      'YouTube subtitles are read first; without them, import SRT / VTT. Tap a line to jump there; after scrolling, tap Resume follow.',
+      'Tap the scissors on the first and last lines to start looping. Tap the scissors again to cancel. Use the repeat icon to loop one line immediately.',
     ],
     [
       'Bilingual, as it plays',
@@ -3272,7 +3594,7 @@ function bindGuide(): void {
     ],
     [
       'Watch with questions, ask until it is clear',
-      'Choose a provider, model and key in AI settings. Guide lists the key questions the video answers, in English and your language; tap a time to jump there. Still unsure? Ask in Q&A.',
+      'Choose a provider and enter your key in AI settings. A compatible model is selected automatically. Guide lists key questions in English and your language. Tap a time to jump there.',
     ],
     [
       'Explain it back, keep what you learn',
@@ -3332,13 +3654,9 @@ async function initialize(): Promise<void> {
       list.textContent = 'The panel and its code come from different builds. Reload the extension at chrome://extensions.';
     throw error;
   }
-  updateActions();
   $<HTMLInputElement>('#auto-translate').checked = state.settings.autoTranslate !== false;
   updateActions();
-  const language = $<HTMLSelectElement>('#target-language');
-  if (![...language.options].some((option) => option.value === state.settings?.targetLanguage))
-    language.add(new Option(state.settings.targetLanguage, state.settings.targetLanguage));
-  language.value = state.settings.targetLanguage;
+  syncListControls();
   publishPreferences();
   // Deliberately not awaited: it is one request to the hosted server, and the panel must paint
   // whether or not that server answers.

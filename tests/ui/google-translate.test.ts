@@ -20,7 +20,7 @@ describe('translation engine choice and web fallback', () => {
       googleTranslateUrl('hello & # <script>世界 ' + '字'.repeat(6_000), '简体中文'),
     );
     expect(url.origin + url.pathname).toBe('https://translate.google.com/');
-    expect(url.searchParams.get('sl')).toBe('auto');
+    expect(url.searchParams.get('sl')).toBe('en');
     expect(url.searchParams.get('tl')).toBe('zh');
     expect(url.searchParams.get('op')).toBe('translate');
     expect(url.searchParams.get('text')).toHaveLength(5_000);

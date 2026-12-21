@@ -13,6 +13,7 @@ export interface ProviderModel {
   maxOutputTokens: number;
   supportsTemperature: boolean;
   protocol?: ModelProtocol;
+  reasoningEffort?: 'none' | 'minimal';
 }
 
 export interface ProviderDefinition {
@@ -38,15 +39,20 @@ export const PROVIDERS: readonly ProviderDefinition[] = [
     label: 'OpenAI',
     baseUrl: 'https://api.openai.com/v1',
     defaultModel: 'gpt-4.1-mini',
-    // https://developers.openai.com/api/docs/models/gpt-4.1-mini
-    // https://developers.openai.com/api/docs/models/gpt-4.1
+    // Preserve the old default for stored profiles. New keys use the order below,
+    // intersected with /models and verified using the actual JSON request format.
     models: [
+      { id: 'gpt-5.4-mini', label: 'GPT-5.4 mini', maxOutputTokens: 32768, supportsTemperature: false },
+      { id: 'gpt-5.4-nano', label: 'GPT-5.4 nano', maxOutputTokens: 32768, supportsTemperature: false },
+      { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', maxOutputTokens: 32768, supportsTemperature: false, reasoningEffort: 'none' },
+      { id: 'gpt-5-mini', label: 'GPT-5 mini', maxOutputTokens: 32768, supportsTemperature: false, reasoningEffort: 'minimal' },
       {
         id: 'gpt-4.1-mini',
         label: 'GPT-4.1 mini',
         maxOutputTokens: 32768,
         supportsTemperature: true,
       },
+      { id: 'gpt-5.4', label: 'GPT-5.4', maxOutputTokens: 32768, supportsTemperature: false },
       { id: 'gpt-4.1', label: 'GPT-4.1', maxOutputTokens: 32768, supportsTemperature: true },
     ],
   },

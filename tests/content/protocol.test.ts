@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { englishTracks } from '../../src/shared/subtitle-language';
 import {
   captionResultSchema,
   captionUrl,
@@ -64,6 +65,17 @@ describe('player response discovery', () => {
     expect(parsePlayerResponse(JSON.stringify(playerResponse), videoId)?.tracks).toHaveLength(2);
     expect(parsePlayerResponse('{invalid}', videoId)).toBeNull();
   });
+  it('selects only English, preferring manual regional tracks over automatic English', () => {
+    const tracks = [
+      { id: '.ar', name: 'Arabic', language: 'ar', automatic: false },
+      { id: 'a.en', name: 'English', language: 'en', automatic: true },
+      { id: '.en-GB', name: 'English (UK)', language: 'en-GB', automatic: false },
+    ];
+    expect(englishTracks(tracks).map(({ id }) => id)).toEqual(['.en-GB', 'a.en']);
+    expect(englishTracks(tracks, '.ar')).toEqual([]);
+    expect(englishTracks(tracks.slice(0, 1))).toEqual([]);
+  });
+
   it('reads native tracks and marks automatic captions separately', () => {
     const snapshot = parsePlayerResponse(playerResponse, videoId);
     expect(snapshot).toMatchObject({ title: 'A title', author: 'Channel', duration: 360 });

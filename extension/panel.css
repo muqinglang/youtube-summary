@@ -322,15 +322,20 @@ a.text-button {
   gap: 10px;
   padding: 10px 16px 8px;
 }
-.engine-toggle {
+.engine-toggle,
+.list-language {
   display: inline-flex;
-  margin-right: auto;
+  flex: none;
   background: var(--surface);
-  border: 1px solid #34383a;
+  border: 1px solid var(--border);
   border-radius: 9px;
   padding: 2px;
 }
-.engine-tab {
+.engine-toggle {
+  margin-right: auto;
+}
+.engine-tab,
+.list-language button {
   border: 0;
   min-height: 30px;
   padding: 5px 15px;
@@ -339,17 +344,37 @@ a.text-button {
   color: var(--muted);
   font-size: 13px;
 }
-.engine-tab:hover {
+.list-language button {
+  padding-inline: 10px;
+}
+.engine-tab:hover,
+.list-language button:hover {
   background: transparent;
   color: var(--text);
 }
-.engine-tab[aria-selected='true'] {
+.engine-tab[aria-selected='true'],
+.list-language button[aria-pressed='true'] {
   background: var(--accent);
   color: #201d10;
   font-weight: 600;
 }
 .engine-tab:disabled {
   opacity: 0.55;
+}
+@media (max-width: 420px) {
+  .subtitle-bar {
+    gap: 6px;
+    padding-inline: 10px;
+    flex-wrap: wrap;
+  }
+  .subtitle-bar .engine-tab,
+  .list-language button {
+    padding-inline: 8px;
+  }
+  .translate-status {
+    order: 1;
+    flex-basis: 100%;
+  }
 }
 .icon-button {
   flex: none;
@@ -494,64 +519,100 @@ a.text-button {
 .transcript-list {
   padding: 2px 11px 18px;
 }
-/* The copy control is a sibling, not a child: a button cannot nest inside another button, and
-   the cue itself has to stay a button so it keeps keyboard activation. */
 .cue-row {
   position: relative;
+  margin-block: 4px;
 }
 .cue {
   width: 100%;
+  position: relative;
   display: block;
   text-align: left;
-  padding: 13px 11px;
+  padding: 13px 15px 12px 50px;
   border: 1px solid transparent;
-  border-radius: 8px;
-  margin-bottom: 5px;
+  border-radius: 12px;
   overflow-wrap: anywhere;
-  /* Buttons resist selection by default, which made a URL inside a line impossible to copy. */
   user-select: text;
-  cursor: pointer;
+  transition: background-color .14s;
 }
-.cue-copy {
+.cue-number {
   position: absolute;
-  top: 8px;
-  right: 8px;
-  padding: 3px 7px;
-  border-radius: 5px;
-  border: 1px solid var(--border);
-  background: var(--surface);
-  color: var(--muted);
-  font-size: 12px;
-  opacity: 0;
-  transition: opacity 0.12s ease;
-}
-.cue-row:hover .cue-copy,
-.cue-copy:focus-visible {
-  opacity: 1;
-}
-.cue-copy:hover {
-  color: var(--accent);
-  border-color: var(--accent);
-}
-.cue:hover {
-  background: var(--surface);
-}
-.cue.active {
-  background: #26261f;
-  border-color: #4c472f;
-  border-left: 3px solid var(--accent);
-  padding-left: 12px;
+  left: 10px;
+  top: 15px;
+  min-width: 25px;
+  height: 23px;
+  padding: 0 3px;
+  display: grid;
+  place-items: center;
+  border-radius: 12px;
+  color: #93999d;
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  user-select: none;
 }
 .cue time {
-  display: inline-block;
-  font:
-    11px/1.6 Consolas,
-    monospace;
-  color: #c2c8ca;
-  background: #272b2d;
-  border-radius: 4px;
-  padding: 2px 6px;
-  margin-bottom: 8px;
+  display: block;
+  font-size: 11.5px;
+  line-height: 24px;
+  font-variant-numeric: tabular-nums;
+  color: #93999d;
+  margin: 8px 128px 0 0;
+}
+.cue-row:is(:hover,:focus-within) .cue { background: var(--surface); }
+.cue-row .cue.in-clip {
+  border-color: #edc65b4d;
+  background: #edc65b0a;
+}
+.cue-row .cue.active { background: #edc65b12; }
+.cue.active .cue-number {
+  color: #181710;
+  background: var(--accent);
+  font-weight: 650;
+}
+.cue.active time { color: #c3b58e; }
+.cue-actions {
+  display: flex;
+  position: absolute;
+  right: 10px;
+  bottom: 10px;
+  gap: 2px;
+  opacity: 0;
+  transition: opacity .12s;
+}
+.cue-row:is(:hover,:focus-within) .cue-actions,
+.cue:is(.active,.in-clip) + .cue-actions { opacity: 1; }
+.cue-actions button {
+  width: 29px;
+  height: 29px;
+  padding: 0;
+  border-radius: 7px;
+  color: #a8afb2;
+  display: grid;
+  place-items: center;
+}
+.cue-actions svg,
+.word-actions svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.65;
+  stroke-linejoin: round;
+  stroke-linecap: round;
+}
+.cue.in-clip + .cue-actions [data-cut],
+.cue-actions button:is(:hover,:focus-visible) {
+  color: var(--accent);
+  background: #edc65b16;
+}
+@media (hover: none) {
+  .cue-actions { opacity: 1; }
+}
+@media (max-width: 365px) {
+  .cue { padding-left: 12px; }
+  .cue-number { display: none; }
+  .cue-actions button { width: 26px; }
+  .cue time { margin-right: 110px; }
 }
 .cue .original {
   display: block;
@@ -568,10 +629,7 @@ a.text-button {
   line-height: 1.8;
   white-space: pre-line;
 }
-.cue.active time {
-  color: var(--accent);
-  background: #383422;
-}
+
 .cue.active .original {
   color: var(--accent);
   font-weight: 600;
@@ -1596,12 +1654,6 @@ a.text-button {
   height: 12px;
   margin-top: 9px;
 }
-.skeleton-chip {
-  display: inline-block;
-  width: 74px;
-  height: 17px;
-  vertical-align: middle;
-}
 .skeleton-card {
   padding: 12px;
   border-radius: 8px;
@@ -1639,7 +1691,8 @@ a.text-button {
 
 /* ---- Pronunciation --------------------------------------------------------
    Chrome speaks it locally, so this is a button and not a network request. */
-.speak-button {
+.speak-button,
+.word-actions > :is(button, a) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -1656,7 +1709,7 @@ a.text-button {
   fill: currentColor;
 }
 .speak-button:hover,
-.speak-button.is-speaking {
+.word-actions > :is(button, a):is(:hover, :focus-visible) {
   color: var(--accent);
   background: var(--raised);
 }
@@ -1988,6 +2041,20 @@ dialog .text-button {
   min-width: 0;
   display: contents;
 }
+.auto-model {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  border-block: 1px solid var(--border);
+  padding-block: 10px;
+  font-size: 13px;
+}
+#auto-model {
+  color: var(--accent);
+  text-align: right;
+  overflow-wrap: anywhere;
+}
 #account-summary {
   margin: 6px 0 2px;
 }
@@ -2016,7 +2083,7 @@ dialog .text-button {
   color: #e2e7d5;
   border-radius: 8px;
   padding: 12px 15px;
-  z-index: 20;
+  z-index: 50;
   font-size: 12px;
   opacity: 0;
   pointer-events: none;
@@ -2112,6 +2179,15 @@ dialog .text-button {
   color: var(--text);
   letter-spacing: 0.02em;
 }
+#explain-language {
+  color: var(--accent);
+  border: 1px solid currentColor;
+  font-weight: 600;
+  font-size: 14px;
+}
+#explain-language:hover {
+  background: var(--raised);
+}
 .explain-close {
   width: 26px;
   height: 26px;
@@ -2133,9 +2209,18 @@ dialog .text-button {
 }
 .word-head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   flex-wrap: wrap;
   gap: 8px;
+  padding-bottom: 2px;
+}
+.word-actions {
+  display: inline-flex;
+  gap: 2px;
+}
+.word-actions > :is(button, a) {
+  width: 28px;
+  height: 28px;
 }
 .word-name {
   font-size: 24px;
@@ -2218,9 +2303,6 @@ dialog .text-button {
   border-left: 2px solid var(--accent);
   border-radius: 0 8px 8px 0;
   background: color-mix(in srgb, var(--accent) 7%, var(--bg));
-}
-.word-head {
-  padding-bottom: 2px;
 }
 .sense-card {
   display: flex;
@@ -2305,33 +2387,26 @@ dialog .text-button {
     background: transparent;
   }
 }
-.cue-explain {
-  right: 40px;
+
+#select-clip[aria-pressed='true'] {
+  color: var(--accent);
 }
-.clip-group {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  margin: 12px 0 2px;
+.select-hint {
   font-size: 12px;
-  color: var(--muted);
+  color: var(--accent);
 }
-.clip-group-title {
-  color: var(--text);
-  font-size: 13px;
-  font-weight: 600;
-  overflow-wrap: anywhere;
+.select-hint:not([hidden]) + #caption-range { display: none; }
+.cue-number.boundary {
+  background: var(--accent);
+  color: var(--bg);
+  font-weight: 650;
 }
-.clip-comment-text {
-  margin-top: 6px;
-  padding: 7px 9px;
-  border-radius: 6px;
-  background: var(--raised);
-  font-size: 12px;
-  line-height: 1.7;
-  color: var(--muted);
+.transcript-view:has(#select-clip[aria-pressed='true']) .cue,
+.transcript-view:has(#select-clip[aria-pressed='true']) .cue .original {
+  user-select: none;
+  cursor: pointer;
 }
+
 a.term-jump {
   text-decoration: none;
 }

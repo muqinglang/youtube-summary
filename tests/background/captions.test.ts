@@ -61,6 +61,18 @@ describe('caption URLs the player used', () => {
     ).resolves.toBeUndefined();
   });
 
+  it('ignores other languages in old sessions even when the only English track is automatic', async () => {
+    const arabic = timedtext({ lang: 'ar', pot: 'old' });
+    expect(observedCaption(arabic)).toBeUndefined();
+    session['captions:observed'] = [{ videoId: VIDEO, language: 'ar', url: arabic, automatic: false }];
+    const fetcher = vi.fn<typeof fetch>(async () => new Response(JSON3));
+    expect(await transcriptFromObserved(VIDEO, undefined, new Set(), fetcher)).toBeUndefined();
+    expect(fetcher).not.toHaveBeenCalled();
+    await rememberCaptionRequest(timedtext({ lang: 'en-GB', kind: 'asr', pot: 'english' }));
+    const result = await transcriptFromObserved(VIDEO, undefined, new Set(), fetcher);
+    expect(result?.language).toBe('en-GB');
+  });
+
   it('keeps the latest URL per track and tries each URL only once in a read', async () => {
     await rememberCaptionRequest(timedtext({ kind: 'asr', pot: 'old' }));
     await rememberCaptionRequest(timedtext({ kind: 'asr', pot: 'new' }));

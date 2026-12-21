@@ -102,7 +102,7 @@ button {
   font-size: 18px;
   font-weight: 600;
 }
-.section-head input {
+.section-head input[type="search"] {
   margin-left: auto;
   width: min(280px, 100%);
   min-height: 34px;
@@ -202,6 +202,13 @@ a:focus-visible {
   color: var(--gold);
 }
 
+.clips-filter {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  accent-color: var(--gold);
+  white-space: nowrap;
+}
 .note-groups {
   display: flex;
   flex-direction: column;
@@ -407,7 +414,7 @@ a:focus-visible {
     gap: 8px;
     white-space: nowrap;
   }
-  .section-head input {
+  .section-head input[type="search"] {
     margin-left: 0;
     width: 100%;
   }

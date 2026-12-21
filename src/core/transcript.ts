@@ -261,7 +261,11 @@ function sentenceCues(words: Word[]): Cue[] {
   const sentences: Word[][] = [[]];
   for (const [index, word] of words.entries()) {
     const previous = words[index - 1];
-    if (previous && word.time - previous.time >= SILENCE_SECONDS && sentences.at(-1)!.length)
+    if (
+      previous &&
+      (word.time - previous.time >= SILENCE_SECONDS || word.text.trimStart().startsWith('>>')) &&
+      sentences.at(-1)!.length
+    )
       sentences.push([]);
     sentences.at(-1)!.push(word);
     if (SENTENCE_END.test(word.text.trim())) sentences.push([]);
@@ -291,9 +295,9 @@ function reflowCues(cues: Cue[]): Cue[] {
   const ended = cues.filter((cue) => SENTENCE_END.test(cue.text.trim())).length;
   if (ended / cues.length >= AUTHORED_ENDINGS) return cues;
   const words: Word[] = [];
-  for (const cue of cues) {
+  for (const [index, cue] of cues.entries()) {
     const parts = cue.text.split(/\s+/).filter(Boolean);
-    const step = parts.length > 1 ? Math.max(0, cue.end - cue.start) / parts.length : 0;
+    const step = (spokenEnd(cue, cues[index + 1]) - cue.start) / parts.length;
     // Splitting on whitespace took the separating spaces away; a cue's own words carry them back,
     // and only its first word needs the one YouTube leaves off an event.
     parts.forEach((part, index) =>
@@ -305,6 +309,77 @@ function reflowCues(cues: Cue[]): Cue[] {
     );
   }
   return words.length ? sentenceCues(words) : cues;
+}
+
+/** A rolling YouTube line can stay visible well into the next line's speech. */
+function spokenEnd(cue: Cue, next?: Cue): number {
+  return next && next.start > cue.start ? Math.min(cue.end, next.start) : cue.end;
+}
+
+const STUDY_BREAK = /(?<=[.!?…]["'”’)\]]?)\s+(?=["'“(]?[a-zA-Z0-9])|\s+(?=>>)/u;
+const TITLE_OR_ABBREVIATION = /\b(?:Mr|Mrs|Ms|Dr|Prof|St|e\.g|i\.e)\.$/i;
+const QUICK_LEAD_IN = /^(?:yeah|yes|well|okay|ok|oh|right|so|sure)[.!]$/i;
+const SOUND = /^(?:\[.*\]|\(.*\)|♪.*)$/u;
+const MAX_STUDY_SECONDS = 16;
+const MAX_STUDY_CHARS = 200;
+
+function continuesSentence(previous: Cue, start: number, end: number, text: string): boolean {
+  if (
+    start - previous.end >= 1.2 ||
+    end - previous.start > MAX_STUDY_SECONDS ||
+    previous.text.length + text.length + 1 > MAX_STUDY_CHARS ||
+    SOUND.test(text) ||
+    SOUND.test(previous.text)
+  ) return false;
+  // A rapid "Yeah. But ..." should not flash a one-word card for a fraction of a second.
+  return (
+    !SENTENCE_END.test(previous.text) ||
+    TITLE_OR_ABBREVIATION.test(previous.text) ||
+    (previous.end - previous.start < 0.65 && QUICK_LEAD_IN.test(previous.text))
+  );
+}
+
+/** Rebuild English sentences for the study view, including lines that both finish one
+ * sentence and start another. Keep the original timing at line boundaries and estimate
+ * only boundaries inside a line. Never modify the cached source cues. */
+export function studySentences(cues: readonly Cue[]): Cue[] {
+  const result: Cue[] = [];
+  let newSpeaker = false;
+  for (let index = 0; index < cues.length; index++) {
+    const cue = cues[index]!;
+    // Combine simultaneous rows before interpolating so their times cannot interleave.
+    let end = cue.end;
+    let raw = cue.text;
+    while (cues[index + 1]?.start === cue.start) {
+      const next = cues[++index]!;
+      end = Math.max(end, next.end);
+      raw += ' ' + next.text;
+    }
+    end = Math.min(end, cues[index + 1]?.start ?? Infinity);
+    const line = raw.replace(/\s+/g, ' ').trim();
+    let start = cue.start;
+    let offset = 0;
+    for (const part of line.split(STUDY_BREAK)) {
+      offset += part.length + 1;
+      const until = offset >= line.length
+        ? end
+        : cue.start + (end - cue.start) * (offset / line.length);
+      if (/^(?:>>|[-–—] )/.test(part)) newSpeaker = true;
+      const text = part.replace(/^>>\s*/, '');
+      if (!text) continue;
+      const previous = result.at(-1);
+      if (!newSpeaker && previous && continuesSentence(previous, start, until, text)) {
+        previous.text += ' ' + text;
+        previous.end = until;
+      } else {
+        if (result.length >= MAX_CUES) throw new Error('The transcript exceeds 100,000 sentences.');
+        result.push({ id: 'cue-' + result.length, start, end: until, text });
+      }
+      start = until;
+      newSpeaker = false;
+    }
+  }
+  return result;
 }
 
 function parseJson3(text: string): Cue[] {
@@ -475,7 +550,7 @@ export function parseTranscript(text: string, format?: Format): Cue[] {
 }
 
 /** Latest-start active cue, or -1 in a gap. Input must be sorted by start (as normalizeCues returns). */
-export function findCueIndex(cues: Cue[], time: number): number {
+export function findCueIndex(cues: readonly Pick<Cue, 'start' | 'end'>[], time: number): number {
   if (!Number.isFinite(time) || time < 0) return -1;
   let low = 0;
   let high = cues.length;

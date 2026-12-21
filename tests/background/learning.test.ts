@@ -138,6 +138,35 @@ describe('independent learning page runtime', () => {
     await import('../../src/background/index');
   });
 
+  it('opens a center video directly without creating, waiting for or messaging a watch tab', async () => {
+    tabs.clear();
+    const fromCenter = (options = {}) =>
+      dispatch({ type: 'learning:openVideo', videoId, ...options }, extensionSender());
+    const url = `chrome-extension://${extensionId}/learn.html?source=embed&videoId=${videoId}`;
+    expect(await fromCenter()).toEqual({ ok: true, data: { tabId: 100, reused: false } });
+    expect(createTab).toHaveBeenCalledWith({ url: url + '&start=0', active: true });
+    expect(await fromCenter()).toEqual({ ok: true, data: { tabId: 100, reused: true } });
+    expect(updateTab).toHaveBeenLastCalledWith(100, { active: true });
+    await fromCenter({ start: 3.5, end: 7.25 });
+    expect(updateTab).toHaveBeenLastCalledWith(100, { url: url + '&start=3.5&end=7.25', active: true });
+    await fromCenter({ view: 'retell' });
+    expect(updateTab).toHaveBeenLastCalledWith(100, { url: url + '&start=0&view=retell', active: true });
+    expect(createTab).toHaveBeenCalledOnce();
+    expect(sendTab).not.toHaveBeenCalled();
+  });
+
+  it('rejects invalid center links before opening any page', async () => {
+    for (const fields of [
+      { videoId: 'invalid' }, { start: -1 }, { start: 1, end: 1 }, { end: 2 },
+      { start: 1, end: 2, view: 'retell' }, { view: 'other' },
+    ]) {
+      const reply = await dispatch({ type: 'learning:openVideo', videoId, ...fields }, extensionSender());
+      expect(reply.ok).toBe(false);
+    }
+    expect(createTab).not.toHaveBeenCalled();
+    expect(sendTab).not.toHaveBeenCalled();
+  });
+
   it('opens only its own learn page with the verified source and native playback time', async () => {
     expect(await open()).toEqual({ ok: true, data: { tabId: 100, reused: false } });
     expect(createTab).toHaveBeenCalledWith({

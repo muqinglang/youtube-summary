@@ -6,6 +6,7 @@ import {
   mergeCues,
   normalizeCues,
   parseTranscript,
+  studySentences,
 } from '../../src/core/transcript';
 import type { Cue } from '../../src/shared/types';
 
@@ -14,6 +15,76 @@ const cue = (start: number, end: number, text = 'hello', id = `cue-${start}`): C
   start,
   end,
   text,
+});
+
+describe('studySentences', () => {
+  it('joins overlapping windows and moves the next sentence to its own time', () => {
+    const lines = [
+      cue(166, 170, ">> Celebrities announcing that they're"),
+      cue(168, 172, 'taking a break from social media by'),
+      cue(170, 173, 'taking a selfie and posting it to social'),
+      cue(172, 175, "media. It's insane."),
+    ];
+    const sentences = studySentences(lines);
+    expect(sentences.map((item) => item.text)).toEqual([
+      "Celebrities announcing that they're taking a break from social media by taking a selfie and posting it to social media.",
+      "It's insane.",
+    ]);
+    expect(sentences[0]?.start).toBe(166);
+    expect(sentences[0]?.end).toBe(sentences[1]?.start);
+    expect(sentences[1]?.end).toBe(175);
+    expect(findCueIndex(sentences, 171)).toBe(0);
+    expect(findCueIndex(sentences, 174)).toBe(1);
+    expect(lines[0]?.text).toBe(">> Celebrities announcing that they're");
+  });
+
+  it('reconnects consecutive sentence tails without joining speakers or losing words', () => {
+    const sentences = studySentences([
+      cue(238, 240, ">> Yeah. But it's good because you're like"),
+      cue(239, 243, "a It's this way. You're like a blank"),
+      cue(240, 245, 'canvas. You can take in experiences from'),
+      cue(243, 246, "your own person. I think that's"),
+      cue(245, 248, ">> I love the phrase. You're like a blank"),
+      cue(246, 251, 'canvas. Yeah. Funny.'),
+    ]);
+    expect(sentences.map((item) => item.text)).toEqual([
+      "Yeah. But it's good because you're like a It's this way.", "You're like a blank canvas.",
+      'You can take in experiences from your own person.', "I think that's", 'I love the phrase.',
+      "You're like a blank canvas.", 'Yeah.', 'Funny.',
+    ]);
+    expect(sentences[findCueIndex(sentences, 240)]?.text).toBe("You're like a blank canvas.");
+    expect(sentences[findCueIndex(sentences, 242)]?.text).toBe('You can take in experiences from your own person.');
+    expect(new Set(sentences.map((item) => item.id)).size).toBe(sentences.length);
+    sentences.forEach((item, index) => {
+      expect(item.end).toBeGreaterThan(item.start);
+      if (index) expect(item.start).toBe(sentences[index - 1]?.end);
+    });
+  });
+
+  it('respects pauses, sound effects, speaker changes and abbreviations', () => {
+    const sentences = studySentences([
+      cue(0, 1, 'Wait'), cue(3, 4, 'I saw Dr. Smith'), cue(4, 5, 'with 100,000 subscribers.'),
+      cue(5, 6, '[Music]'), cue(6, 7, 'No >> Yes!'), cue(7, 8, 'It costs $1.50.'),
+    ]);
+    expect(sentences.map((item) => item.text)).toEqual([
+      'Wait', 'I saw Dr. Smith with 100,000 subscribers.', '[Music]', 'No', 'Yes!', 'It costs $1.50.',
+    ]);
+    expect(findCueIndex(sentences, 2)).toBe(-1);
+  });
+
+  it('keeps quick lead-ins with their speaker and simultaneous rows in time order', () => {
+    const sentences = studySentences([
+      cue(0, 1, 'Yeah. This is'),
+      cue(0, 3, 'the first point. Okay.'),
+      cue(2, 2.1, '>>'),
+      cue(2.1, 4, 'My turn.'),
+    ]);
+    expect(sentences.map((item) => item.text)).toEqual([
+      'Yeah. This is the first point.', 'Okay.', 'My turn.',
+    ]);
+    expect(sentences[1]?.end).toBe(2);
+    expect(sentences[2]?.start).toBe(2.1);
+  });
 });
 
 describe('mergeCues', () => {
