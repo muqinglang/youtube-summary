@@ -377,6 +377,8 @@ async function initialize() {
     request,
   };
   const frame = $<HTMLIFrameElement>('#player');
+  const preset = { start, end: Number(params.get('end')) };
+  let playOnReady = validSegment(preset) && params.get('view') === 'practice';
   if (direct) embeddedSource = new EmbeddedSource(frame, videoId);
   player = new YoutubePlayer(
     frame,
@@ -390,6 +392,10 @@ async function initialize() {
         paused: state.paused,
       };
       $('#player-error').hidden = true;
+      if (playOnReady && player.matchesVideo && state.duration > 0) {
+        playOnReady = false;
+        if (loops.practice.range === undefined) loops.repeat(preset);
+      }
       if (player.matchesVideo) loops.practice.tick(video);
       publishVideo();
     },
@@ -404,8 +410,7 @@ async function initialize() {
     },
   );
   loops = practiceControls(player, () => video, publishRange, error);
-  const preset = { start, end: Number(params.get('end')) };
-  if (validSegment(preset)) loops.open(preset);
+  if (!playOnReady && validSegment(preset)) loops.open(preset);
   loadingMetadata = direct ? Promise.resolve() : refreshMetadata();
   if (direct) void refreshMetadata();
   // Width decides where a long cue is cut, and it can change while paused, when no playback update
@@ -554,7 +559,8 @@ window.addEventListener('message', (event) => {
     }
     if (range && validSegment(range)) {
       closeMenus();
-      loops.open(range, true);
+      if (event.data.repeat === true) loops.repeat(range);
+      else loops.open(range, true);
     }
     if (typeof saved === 'boolean') {
       const bookmark = $('#loop-save');

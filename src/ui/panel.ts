@@ -1,7 +1,7 @@
 import '../shared/zod-setup';
 import { LISTENER_ICON } from '../shared/listener-icon';
 import { MASCOT_AVATAR, MASCOT_LOADING } from './mascot';
-import { clipTime, cueRange, practiceKey, validSegment, type Segment } from './practice';
+import { clipTime, cueRange, practiceKey, validPick, validSegment, type Segment } from './practice';
 import { buildSrt, buildSubtitleMarkdown, subtitleLines } from '../core/exports';
 import { findCueIndex, formatTime, parseTranscript, studySentences } from '../core/transcript';
 import { getOriginPattern } from '../shared/endpoint';
@@ -25,6 +25,7 @@ import type {
   GuideQuestion,
   JobProgress,
   LearningPreferences,
+  ListeningPick,
   PlayerCommand,
   TermKind,
   PublicSettings,
@@ -87,6 +88,7 @@ const state: {
   settings?: PublicSettings;
   translations: Record<string, string>;
   guide?: Guide;
+  picks?: ListeningPick[];
   glossary?: Glossary;
   clips: Clip[];
   /** Whether the notes view shows this video's notes or everything kept on this machine. */
@@ -564,6 +566,7 @@ function renderGlossary(): void {
 
 function renderClips(): void {
   publishClipStatus();
+  syncPickButtons();
   const list = $('#notes-list');
   const clips = state.clips;
   list.hidden = !clips.length;
@@ -703,6 +706,7 @@ async function addClip(
   translation: string,
   comment = '',
   end?: number,
+  pick?: ListeningPick,
 ): Promise<void> {
   if (!state.video || !text.trim()) return;
   const kept = end === undefined
@@ -726,6 +730,7 @@ async function addClip(
       id: crypto.randomUUID(),
       start,
       ...(end === undefined ? {} : {end}),
+      ...(pick ? { pick } : {}),
       text: text.trim(),
       translation: translation.trim(),
       comment,
@@ -735,7 +740,7 @@ async function addClip(
     },
   ].sort((a, b) => a.start - b.start);
   await saveClips(state.video.id, clips);
-  toast(end === undefined ? 'Saved to notes' : 'Clip saved to Notes');
+  toast(end === undefined ? 'Saved to notes' : 'Saved to Learning center → Listening clips');
 }
 
 function savedRange(range: Segment) {
@@ -750,6 +755,7 @@ async function toggleBookmark(range: Segment) {
   if (clip.comment.trim()) {
     const note = { ...clip };
     delete note.end;
+    delete note.pick;
     await saveClips(state.video.id, state.clips.map((item) => (item === clip ? note : item)));
     toast('Bookmark removed. Your note was kept.');
   } else {
@@ -769,7 +775,8 @@ async function saveRange(range: Segment) {
     .map((cue) => state.translations[cue.id])
     .filter(Boolean)
     .join(' ');
-  await addClip(range.start, text, translation, '', range.end);
+  const pick = state.picks?.find(item => item.start === range.start && item.end === range.end);
+  await addClip(range.start, text, translation, '', range.end, pick);
 }
 
 async function clipActiveCue(): Promise<void> {
@@ -798,6 +805,51 @@ async function generateGlossary(): Promise<void> {
   toast(`Found ${result.glossary.terms.length} terms`);
 }
 
+function guideMode(picks: boolean) {
+  $('#question-view').hidden = picks;
+  $('#pick-view').hidden = !picks;
+  document.querySelectorAll<HTMLButtonElement>('[data-guide-mode]').forEach(button => {
+    button.setAttribute('aria-pressed', String((button.dataset.guideMode === 'picks') === picks));
+  });
+}
+
+function syncPickButtons() {
+  document.querySelectorAll<HTMLButtonElement>('[data-save-pick]').forEach(button => {
+    const pick = state.picks?.[Number(button.dataset.savePick)];
+    if (!pick) return;
+    const saved = Boolean(savedRange(pick));
+    button.textContent = saved ? 'Saved' : 'Save';
+    button.setAttribute('aria-pressed', String(saved));
+    button.title = saved ? 'Remove clip bookmark' : 'Save to Learning center';
+    button.closest('.pick-card')?.classList.toggle('is-selected',
+      practiceRange?.start === pick.start && practiceRange.end === pick.end);
+  });
+}
+
+function renderPicks() {
+  const picks = state.picks ?? [];
+  $('#pick-empty').hidden = picks.length > 0;
+  $('#pick-tools').hidden = $('#pick-list').hidden = !picks.length;
+  $('#pick-list').innerHTML = picks.map((pick, index) => `
+    <article class="pick-card">
+      <button class="pick-play" data-play-pick="${index}" title="Loop this clip">
+        <span class="pick-time">${clipTime(pick.start)} – ${clipTime(pick.end)} <b>${esc(pick.level)}</b></span>
+        <strong>${esc(pick.title)}</strong>
+        <span class="pick-reason" lang="zh-CN">${esc(pick.reason)}</span>
+        <span class="pick-phrases">${pick.phrases.map(p => '<span>' + esc(p) + '</span>').join('')}</span>
+      </button>
+      <button class="text-button pick-save" data-save-pick="${index}">Save</button>
+    </article>`).join('');
+  syncPickButtons();
+}
+
+async function generatePicks() {
+  const result = await run({ task: 'picks', ...aiContext() }, Boolean(state.picks));
+  if (result?.task !== 'picks') return;
+  state.picks = result.picks;
+  renderPicks();
+}
+
 async function generateGuide({ quiet = false } = {}): Promise<void> {
   const context = aiContext();
   const result = await run({ task: 'guide', ...context }, quiet ? false : Boolean(state.guide));
@@ -811,11 +863,6 @@ async function generateGuide({ quiet = false } = {}): Promise<void> {
 }
 
 /**
- * 引导提问 is the first thing in the tab bar, so it should be there when you arrive rather than
- * behind a button. Silent on purpose: an unconfigured key must not pop the settings dialog just
- * because a video was opened, and a cache hit costs nothing on a video seen before.
- */
-/**
  * Whatever was already generated for this video, put back on screen. Only reads: this machine's
  * cache first, then the account's copy, never a provider — opening a video must not spend anyone's
  * credits, and an automatic run would also hold the one job slot the next click needs.
@@ -824,17 +871,22 @@ async function restoreSavedResults(version: number): Promise<void> {
   const settings = state.settings;
   const video = state.video;
   const transcript = state.transcript;
-  if (!settings || !video || !transcript || !aiReady(settings)) return;
+  if (!settings || !video || !transcript) return;
   const context = { video, transcript, language: TRANSLATION_LANGUAGE };
   const requests: AiRequest[] = [
+    ...(workspace ? [{ task: 'picks' as const, ...context }] : []),
     { task: 'guide', ...context },
     { task: 'glossary', ...context },
   ];
   for (const request of requests) {
     if (version !== state.loadVersion) return;
+    if (request.task !== 'picks' && !aiReady(settings)) continue;
     const found = await findSaved(request, settings).catch(() => undefined);
     if (!found || version !== state.loadVersion) continue;
-    if (found.task === 'guide') {
+    if (found.task === 'picks' && !state.picks) {
+      state.picks = found.picks;
+      renderPicks();
+    } else if (found.task === 'guide') {
       state.guide = found.guide;
       renderGuide();
     } else if (found.task === 'glossary') {
@@ -924,6 +976,8 @@ function showTab(tab: Tab): void {
 }
 
 function resetResults(): void {
+  state.picks = undefined;
+  renderPicks();
   state.guide = undefined;
   state.glossary = undefined;
   renderGuide();
@@ -1809,6 +1863,7 @@ let clipAnchor: number | undefined;
 let practiceRange: Segment | undefined;
 
 function practiceMessage(message: {
+  repeat?: boolean;
   cues?: Segment[];
   range?: Segment;
   key?: string;
@@ -2072,6 +2127,10 @@ function updateActions(): void {
     Boolean(state.job) ||
     savingTranslationEngine;
   $<HTMLButtonElement>('#translate-btn').disabled = unavailable;
+  document.querySelectorAll<HTMLButtonElement>('[data-find-picks]').forEach(button => {
+    button.disabled = unavailable;
+    button.title = state.transcript ? 'Uses your connected AI' : 'Load English subtitles first';
+  });
   // Searching the library reads no transcript from this tab, so it stays available on a video
   // whose subtitles never loaded.
   $<HTMLButtonElement>('#ask-btn').disabled =
@@ -2193,6 +2252,11 @@ function updateProgress(progress: JobProgress): void {
  * the video: changing model, or moving to another machine, must not hide what is already there.
  */
 function resultKey(request: AiRequest, settings: PublicSettings, legacy = false): Promise<string> {
+  // The watch tab and Learning center may supply different URLs, titles or track IDs.
+  if (request.task === 'picks') return cacheKey({
+    task: request.task, videoId: request.video.id, language: request.language,
+    cues: request.transcript.cues.map(({start, end, text}) => [start, end, text]),
+  });
   const identity =
     'video' in request
       ? {
@@ -2233,6 +2297,11 @@ async function findSaved(
 ): Promise<AiResult | undefined> {
   const key = await resultKey(request, settings);
   const found = await savedResult(key, request.task);
+  if (request.task === 'picks') {
+    if (found?.task !== 'picks' || !Array.isArray(found.picks) || !found.picks.length ||
+        found.picks.length > 5 || !found.picks.every(validPick)) return;
+    return found;
+  }
   if (found) return found;
   const older = await savedResult(await resultKey(request, settings, true), request.task);
   if (older) {
@@ -3127,6 +3196,8 @@ async function importTranscript(): Promise<void> {
 }
 
 function bindEvents(): void {
+  $('#guide-modes').hidden = !workspace;
+  guideMode(workspace);
   on('#select-clip', 'click', () => {
     selectingClip = !selectingClip;
     clipAnchor = undefined;
@@ -3169,6 +3240,25 @@ function bindEvents(): void {
     if (!target) return;
     const data = target.dataset;
     if (data.tab) showTab(data.tab as Tab);
+    if (data.guideMode) guideMode(data.guideMode === 'picks');
+    if ('findPicks' in data) {
+      void generatePicks().catch((error: unknown) => notice(errorMessage(error), true));
+      return;
+    }
+    if (data.playPick !== undefined || data.savePick !== undefined) {
+      const pick = state.picks?.[Number(data.playPick ?? data.savePick)];
+      if (!pick) return;
+      const range = { start: pick.start, end: pick.end };
+      if (data.savePick !== undefined) {
+        void toggleBookmark(range).catch((error: unknown) => notice(errorMessage(error), true));
+      } else {
+        selectingClip = false;
+        clipAnchor = undefined;
+        showTab('transcript');
+        practiceMessage({ range, repeat: true });
+      }
+      return;
+    }
     if (data.goto) showTab(data.goto as Tab);
     if (data.close) $<HTMLDialogElement>(`#${data.close}`).close();
     if (data.playClip) {
@@ -3243,6 +3333,7 @@ function bindEvents(): void {
       void generateGlossary().catch((error: unknown) => notice(errorMessage(error), true));
     }
     if ('generateGuide' in data) {
+      guideMode(false);
       showTab('guide');
       void generateGuide().catch((error: unknown) => notice(errorMessage(error), true));
     }
@@ -3538,6 +3629,7 @@ function bindEvents(): void {
             resumeFollowing();
           }
           practiceRange = range;
+          syncPickButtons();
           paintSelection();
           publishClipStatus();
         }

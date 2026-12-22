@@ -596,6 +596,7 @@ test('independent learning page: source untouched, embedded playback, real API, 
 
   // A guided question can be retold on its own, against the video's answer to it.
   await panel.locator('#tab-guide').click();
+  await panel.locator('[data-guide-mode="questions"]').click();
   await panel.locator('#guide-empty [data-generate-guide]').click();
   // One request gives each question in English with the reader's language under it.
   await expect(panel.locator('.guide-card')).toHaveCount(2);
@@ -1574,5 +1575,68 @@ test('study captions follow, translate and loop a whole sentence across rolling 
     await expect(page.locator('#original')).toHaveText(sentence);
   } finally {
     await page.close();
+  }
+});
+
+// eslint-disable-next-line no-empty-pattern
+test('AI Picks loop a recommendation, cache it and reopen it from Listening clips', async ({}, testInfo) => {
+  await learning.reload();
+  await expect(panel.locator('.cue')).toHaveCount(4);
+  await learning.locator('#settings').click();
+  await panel.locator('#provider').selectOption('openai');
+  await panel.locator('#api-key').fill('fixture-listening-key');
+  await panel.locator('#save-settings').click();
+  await expect(panel.locator('#settings-dialog')).toBeHidden();
+  const pickCalls = () => provider.calls.filter(call => call.system.includes('"picks":[')).length;
+  const before = pickCalls();
+  await panel.locator('#tab-guide').click();
+  await expect(panel.locator('#guide-modes button')).toHaveText(['AI Picks', 'Questions']);
+  await expect(panel.locator('[data-guide-mode="picks"]')).toHaveAttribute('aria-pressed', 'true');
+  await expect(panel.locator('#pick-view')).toBeVisible();
+  await expect(panel.locator('#question-view')).toBeHidden();
+  expect(pickCalls()).toBe(before);
+  await panel.locator('#pick-empty [data-find-picks]').click();
+  const pick = panel.locator('.pick-play');
+  await expect(pick).toContainText('Making a decision');
+  await expect(pick.locator('.pick-phrases span')).toHaveCount(3);
+  await panel.locator('.pick-save').click();
+  await expect(panel.locator('.pick-save')).toHaveAttribute('aria-pressed','true');
+  await learning.screenshot({path: testInfo.outputPath('listening-picks.png')});
+  await pick.click();
+  await expect(panel.locator('#tab-transcript')).toHaveAttribute('aria-selected','true');
+  await expect(learning.locator('#clip-range')).toHaveText('0:10.0 – 0:35.0');
+  await expect(learning.locator('#loop-status')).toHaveText('1/3');
+  await expect(learning.locator('#loop-save')).toHaveAttribute('aria-pressed','true');
+  const media = embed.locator('video');
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime >= 10)).toBe(true);
+  await media.evaluate((v: HTMLVideoElement) => { v.currentTime = 35.1; });
+  await expect(learning.locator('#loop-status')).toHaveText('2/3');
+  await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.currentTime)).toBeLessThan(13);
+  await learning.locator('#loop-close').click();
+  const center = await context.newPage();
+  try {
+    await center.goto(new URL('center.html#clips', learning.url()).href);
+    await center.locator('#clips-filter').selectOption('A1');
+    await expect(center.locator('#clips-nomatch')).toBeVisible();
+    await center.locator('#clips-filter').selectOption('B1');
+    await center.locator('#clips-search').fill('missing phrase');
+    await expect(center.locator('#clips-nomatch')).toBeVisible();
+    await center.locator('#clips-search').fill('check evidence');
+    const saved = center.locator('.listen-open').filter({hasText:'Making a decision'});
+    await expect(saved).toHaveCount(1);
+    await center.screenshot({path:testInfo.outputPath('listening-center.png')});
+    await saved.click();
+    await expect(learning).toHaveURL(/view=practice/);
+    await expect(learning.locator('#loop-status')).toHaveText('1/3');
+    await expect(learning.locator('#clip-range')).toHaveText('0:10.0 – 0:35.0');
+    await expect.poll(() => media.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime >= 10)).toBe(true);
+    await panel.locator('#tab-guide').click();
+    await expect(pick).toContainText('Making a decision');
+    expect(pickCalls()).toBe(before + 1);
+    await panel.locator('.pick-save').click();
+    await expect(saved).toHaveCount(0);
+    await expect(learning.locator('#loop-save')).toHaveAttribute('aria-pressed','false');
+  } finally {
+    await center.close();
   }
 });

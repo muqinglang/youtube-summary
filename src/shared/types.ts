@@ -104,12 +104,23 @@ export interface Glossary {
   terms: GlossaryTerm[];
 }
 
+/** A recommendation anchored to the original English subtitles. */
+export interface ListeningPick {
+  start: number;
+  end: number;
+  title: string;
+  level: string;
+  reason: string;
+  phrases: string[];
+}
+
 /** A line the viewer kept, with whatever they wanted to say about it. */
 export interface Clip {
   id: string;
   start: number;
   /** Practice clips have a precise end. Ordinary notes keep just their timestamp. */
   end?: number;
+  pick?: ListeningPick;
   text: string;
   translation: string;
   comment: string;
@@ -286,6 +297,7 @@ export type AiRequest =
     }
   | { task: 'outline'; video: VideoInfo; transcript: Transcript; language: string }
   | { task: 'guide'; video: VideoInfo; transcript: Transcript; language: string }
+  | { task: 'picks'; video: VideoInfo; transcript: Transcript; language: string }
   | { task: 'glossary'; video: VideoInfo; transcript: Transcript; language: string }
   | {
       task: 'explain';
@@ -325,6 +337,7 @@ export type AiResult =
   | { task: 'summarize'; summary: Summary; notice?: string }
   | { task: 'outline'; outline: Outline; notice?: string }
   | { task: 'guide'; guide: Guide; notice?: string }
+  | { task: 'picks'; picks: ListeningPick[]; notice?: string }
   | { task: 'glossary'; glossary: Glossary; notice?: string }
   | { task: 'explain'; explanation: Explanation; notice?: string }
   | { task: 'translate'; translations: Record<string, string>; notice?: string }
@@ -345,7 +358,7 @@ export type RuntimeRequest =
       start?: number;
       end?: number;
       /** The panel tab to land on, for a link straight to a video's retellings. */
-      view?: 'retell';
+      view?: 'retell' | 'practice';
     }
   | { type: 'tab:id' }
   | { type: 'settings:get' }

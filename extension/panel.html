@@ -191,6 +191,24 @@
         </div>
       </section>
       <section id="view-guide" class="view" role="tabpanel" aria-labelledby="tab-guide" hidden>
+        <div class="guide-modes" id="guide-modes" role="group" aria-label="Study tools" hidden>
+          <button data-guide-mode="picks" aria-pressed="false">AI Picks</button>
+          <button data-guide-mode="questions" aria-pressed="true">Questions</button>
+        </div>
+        <div id="pick-view" class="view" hidden>
+          <div class="view-tools" id="pick-tools" hidden>
+            <span>Choose a clip to loop it.</span>
+            <button class="text-button" data-find-picks>Regenerate</button>
+          </div>
+          <div class="scroll" id="pick-list" aria-label="Listening clips" hidden></div>
+          <div class="scroll empty" id="pick-empty">
+            <div class="empty-mark">↻</div>
+            <h2>Practice a minute or two</h2>
+            <p>Find up to five clips with everyday English. Your AI reads the subtitles to suggest phrases and a listening focus for each clip.</p>
+            <button class="button primary" data-find-picks>Find listening clips</button>
+          </div>
+        </div>
+        <div id="question-view" class="view">
         <div class="view-tools">
           <span>Questions from the subtitles. Tap Answer to reveal.</span
           ><div id="guide-language" class="guide-language" role="group" aria-label="Guide language">
@@ -218,6 +236,7 @@
           <h2>Questions first, then watch</h2>
           <p>AI reads the whole transcript and asks a few key questions. Watching with them in mind sticks better than recalling afterwards.</p>
           <button class="button" data-generate-guide>Generate guide</button>
+        </div>
         </div>
       </section>
       <section id="view-glossary" class="view" role="region" aria-label="Glossary" hidden>

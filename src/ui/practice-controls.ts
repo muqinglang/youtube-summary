@@ -163,6 +163,12 @@ export function practiceControls(
   return {
     practice,
     open,
+    repeat(range: Segment) {
+      if (count.value === '1') count.value = '3';
+      advance.checked = false;
+      settings();
+      open(range, true);
+    },
     shortcut,
     paintRegion,
     setCues(cues: Segment[]) {

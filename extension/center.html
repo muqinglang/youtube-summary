@@ -17,6 +17,7 @@
     <div class="center-body">
       <nav class="center-nav" aria-label="Learning center">
         <a href="#favorites" aria-current="page">Starred <small id="favorites-badge"></small></a>
+        <a href="#clips">Listening clips <small id="clips-badge"></small></a>
         <a href="#notes">Notes <small id="notes-badge"></small></a>
         <a href="#retell">Retellings <small id="retell-badge"></small></a>
       </nav>
@@ -35,6 +36,31 @@
             <p>Tap ☆ beside the title on a study page and the video is kept here, on any computer signed in to this account.</p>
           </div>
           <p id="favorites-nomatch" class="muted" hidden>No video matches that title or channel.</p>
+        </section>
+        <section id="clips" class="center-section" aria-labelledby="clips-title" hidden>
+          <div class="section-head">
+            <h2 id="clips-title">Listening clips</h2>
+            <span id="clips-count" class="muted" role="status"></span>
+            <select id="clips-filter" aria-label="Filter clips by source or level">
+              <option value="">All clips</option>
+              <option value="ai">AI Picks</option>
+              <option value="manual">Manual clips</option>
+              <optgroup label="Level">
+                <option>A1</option><option>A2</option>
+                <option>B1</option><option>B2</option>
+                <option>C1</option><option>C2</option>
+              </optgroup>
+            </select>
+            <label for="clips-search" class="sr-only">Search listening clips</label>
+            <input id="clips-search" type="search" placeholder="Search a phrase, title or subtitle" />
+          </div>
+          <div id="clips-list"></div>
+          <nav id="clips-pager" class="pager" aria-label="Listening clip pages" hidden></nav>
+          <div id="clips-empty" class="empty" hidden>
+            <h3>No listening clips yet</h3>
+            <p>Save a clip from Guide → AI Picks or bookmark a subtitle range while you practice.</p>
+          </div>
+          <p id="clips-nomatch" class="muted" hidden>No matching clips. Try another level or search term.</p>
         </section>
         <section id="notes" class="center-section" aria-labelledby="notes-title" hidden>
           <div class="section-head">

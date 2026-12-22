@@ -53,6 +53,60 @@ function clientReturning(value: unknown): JsonClient {
 }
 
 describe('AI workflows', () => {
+  it('ranks distinct listening clips at real sentence boundaries and checks phrases against the range', async () => {
+    const lines = Array.from({length: 50}, (_,i) => ({
+      id: String(i), start: i * 10 + 0.25, end: (i+1)*10 + 0.25, text: "It’s worth a try. Give it a go.",
+    }));
+    const candidate = (first: number, last: number, score: number) => ({
+      first, last, score, level: 'B1', title: 'Trying something new', reason: '练习鼓励别人。',
+      phrases: ["it's worth a try", 'Give it a go', 'worth a try', 'wrong phrase', 'give it a go'],
+    });
+    const client = clientReturning({picks: [
+      candidate(0, 9, 70), candidate(1, 16, 99), candidate(20, 22, 88),
+      candidate(48, 49, 90), candidate(50, 51, 100), candidate(29, 24, 99),
+    ]});
+    const result = await runAi({task:'picks', video:{...video,duration:501},
+      transcript:transcript(lines),language:'简体中文'}, DEFAULT_SETTINGS, signal(), vi.fn(), client);
+    expect(client.json).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({task:'picks',picks:[
+      {start:10.25,end:130.25,phrases:["it's worth a try",'Give it a go','worth a try']},
+      {start:200.25,end:260.25},
+    ]});
+  });
+
+  it('does not fabricate a clip from unrelated phrases, gaps or out-of-range indices', async () => {
+    const client = clientReturning({picks: [
+      {first:0,last:1,level:'B2',title:'A',reason:'B',phrases:['second idea']},
+      {first:2,last:4,level:'B2',title:'B',reason:'A',phrases:['first idea']},
+    ]});
+    const source = [cues[0]!, {...cues[1]!,start:11}];
+    await expect(runAi({task:'picks', video,transcript:transcript(source),language:'简体中文'},
+      DEFAULT_SETTINGS, signal(), vi.fn(), client)).rejects.toThrow('No usable listening clips');
+  });
+
+  it('considers every part of a long transcript, returning at most five ranked clips', async () => {
+    const lines = Array.from({length: 600}, (_,i) => ({
+      id: String(i), start: i*10, end: i*10+10, text: 'Can I give it a try? '.repeat(14),
+    }));
+    const seen: number[] = [];
+    const client: JsonClient = {
+      async json<T>(_system: string, data: unknown, schema: z.ZodType<T>) {
+        const rows = (data as {sourceCues:[number,number,number,string][]}).sourceCues;
+        seen.push(...rows.map(row => row[0]));
+        const first = rows[0]![0];
+        return schema.parse({picks:[{
+          first, last: first+8, level:'A2', title:'Trying', reason:'提出请求',
+          phrases:['give it a try','can I','a try'], score:Math.floor(first/10),
+        }]});
+      },
+    };
+    const result = await runAi({task:'picks',video:{...video,duration:6000},
+      transcript:transcript(lines),language:'简体中文'}, {...DEFAULT_SETTINGS,provider:'custom'},signal(),vi.fn(),client);
+    expect(seen).toEqual(lines.map((_,i) => i));
+    if (result.task !== 'picks') throw new Error('expected listening picks');
+    expect(result.picks).toHaveLength(5);
+    expect(result.picks[0]!.start).toBeGreaterThan(4000);
+  });
   it('validates structured summary and keeps custom prompts apart from transcript evidence', async () => {
     const client = clientReturning(summary());
     const progress = vi.fn();

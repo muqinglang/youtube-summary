@@ -271,6 +271,12 @@ export async function startProvider() {
         }
         const content = system.includes('connection test')
           ? { ok: true }
+          : system.includes('"picks":[')
+            ? { picks: [{
+                first: 1, last: 2, title: 'Making a decision', level: 'B1', score: 91,
+                reason: '留意如何用动词短语提醒别人先核对证据，再做决定。',
+                phrases: ['important examples', 'check evidence', 'before deciding'],
+              }] }
           : system.includes('Translate each source cue')
             ? {
                 translations: data.sourceCues?.map((cue, index) => ({

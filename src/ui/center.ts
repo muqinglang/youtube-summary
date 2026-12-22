@@ -8,7 +8,7 @@ import {
   type Favorite,
 } from './favorites';
 import { accountCloud, readAllClips, syncClips, syncNoteIndex, type VideoClips } from './notes';
-import { clipTime } from './practice';
+import { clipTime, validPick } from './practice';
 import {
   readAllAttempts,
   syncAttempts,
@@ -29,14 +29,15 @@ const indexTitles = new Map<string, string>();
 /** Groups the reader opened, kept open across redraws. */
 const expanded = new Set<string>();
 let notesQuery = '';
+let clipsQuery = '';
 let notesStatus = '';
 /** How many of the account's other videos one visit fetches. */
 const NOTE_PULL_LIMIT = 30;
 
 /** Long lists come a page at a time: a year of videos is too much to draw, or to scroll. */
-const PAGE_SIZE = { favorites: 24, notes: 10, retell: 10 } as const;
+const PAGE_SIZE = { favorites: 24, clips: 12, notes: 10, retell: 10 } as const;
 type Section = keyof typeof PAGE_SIZE;
-const pages: Record<Section, number> = { favorites: 0, notes: 0, retell: 0 };
+const pages: Record<Section, number> = { favorites: 0, clips: 0, notes: 0, retell: 0 };
 
 /** This section's current page of `items`, with its pager drawn; out-of-range pages clamp. */
 function paginate<T>(section: Section, items: T[]): T[] {
@@ -324,8 +325,55 @@ function renderRetells(): void {
   $('#retell-list').replaceChildren(...paginate('retell', groups));
 }
 
+function renderListening(): void {
+  const filter = $<HTMLSelectElement>('#clips-filter').value;
+  const all = videos.flatMap(video => video.clips.flatMap(clip => {
+    if (clip.end === undefined) return [];
+    const title = titleOf(video.videoId, video.title);
+    const pick = validPick(clip.pick) ? clip.pick : undefined;
+    return [{ clip, pick, title, videoId: video.videoId, end: clip.end }];
+  }));
+  const matches = all.filter(({clip, pick, title}) => {
+    if (filter && filter !== (pick ? 'ai' : 'manual') && filter !== pick?.level) return false;
+    return !clipsQuery || [title, clip.text, clip.translation, clip.comment, pick?.title,
+      pick?.reason, pick?.level, pick?.phrases?.join(' ')].join(' ').toLocaleLowerCase().includes(clipsQuery);
+  }).sort((a, b) => b.clip.createdAt.localeCompare(a.clip.createdAt));
+  $('#clips-badge').textContent = all.length ? String(all.length) : '';
+  const seconds = matches.reduce((sum, item) => sum + item.end - item.clip.start, 0);
+  $('#clips-count').textContent = matches.length ? `${matches.length} ${matches.length === 1 ? 'clip' : 'clips'} · ${formatTime(seconds)} total` : '';
+  $('#clips-empty').hidden = all.length > 0;
+  $('#clips-nomatch').hidden = !all.length || matches.length > 0;
+  $('#clips-list').replaceChildren(...paginate('clips', matches).map(({clip, pick, end, videoId, title}) => {
+    const row = node('article', 'listening-clip');
+    row.dataset.videoId = videoId;
+    const button = node('button', 'listen-open');
+    button.dataset.open = videoId;
+    button.dataset.start = String(clip.start);
+    button.dataset.end = String(end);
+    button.dataset.view = 'practice';
+    const thumbnail = node('img', 'listen-cover');
+    thumbnail.alt = '';
+    thumbnail.loading = 'lazy';
+    thumbnail.src = `https://i.ytimg.com/vi/${videoId}/mqdefault.jpg`;
+    thumbnail.addEventListener('error', () => thumbnail.replaceWith(
+      node('span', 'listen-cover', formatTime(end - clip.start))), {once: true});
+    const info = node('span', 'listen-copy');
+    const tag = pick ? 'AI Pick · ' + pick.level : 'Manual clip';
+    info.append(
+      node('span', 'listen-time', `${tag}   ·   ${clipTime(clip.start)} – ${clipTime(end)}`),
+      node('strong', '', pick?.title || clip.text),
+      node('span', 'muted', title),
+    );
+    if (pick) info.append(node('span', 'listen-phrases', pick.phrases.join('   ·   ')));
+    button.append(thumbnail, info, node('span', 'listen-loop', '↻ Loop'));
+    row.append(button, statusLine());
+    return row;
+  }));
+}
+
 function render(): void {
   renderFavorites();
+  renderListening();
   renderNotes();
   renderRetells();
 }
@@ -334,7 +382,7 @@ async function openVideo(button: HTMLButtonElement): Promise<void> {
   const videoId = button.dataset.open ?? '';
   const start = button.dataset.start === undefined ? undefined : Number(button.dataset.start);
   const end = button.dataset.end === undefined ? undefined : Number(button.dataset.end);
-  const view = button.dataset.view === 'retell' ? 'retell' : undefined;
+  const view = button.dataset.view === 'retell' || button.dataset.view === 'practice' ? button.dataset.view : undefined;
   const status = button.closest('[data-video-id]')?.querySelector<HTMLElement>('.video-status');
   if (status) {
     status.textContent = 'Opening Sidenote…';
@@ -423,7 +471,7 @@ async function pullRetells(): Promise<void> {
   await refreshRetells();
 }
 
-const SECTIONS = ['favorites', 'notes', 'retell'];
+const SECTIONS = Object.keys(PAGE_SIZE);
 
 function route(): void {
   const asked = location.hash.slice(1);
@@ -446,6 +494,15 @@ async function start(): Promise<void> {
 }
 
 window.addEventListener('hashchange', route);
+$('#clips-filter').addEventListener('change', () => {
+  pages.clips = 0;
+  renderListening();
+});
+$('#clips-search').addEventListener('input', (event) => {
+  clipsQuery = (event.target as HTMLInputElement).value.trim().toLocaleLowerCase();
+  pages.clips = 0;
+  renderListening();
+});
 $('#favorites-search').addEventListener('input', (event) => {
   favoritesQuery = (event.target as HTMLInputElement).value.trim().toLocaleLowerCase();
   pages.favorites = 0;

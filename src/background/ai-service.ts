@@ -10,6 +10,7 @@ import type {
   Settings,
 } from '../shared/types';
 import { AiClient, AiError, assertNotAborted, type JsonOptions } from './client';
+import { recommendListening } from './listening';
 import {
   aiRequestSchema,
   answerSchema,
@@ -458,6 +459,8 @@ export async function runAi(
     throw new AiError('The subtitles do not match this video. Reload them.');
   }
   assertNotAborted(signal);
+  if (request.task === 'picks')
+    return recommendListening(request, client, signal, onProgress, settings.provider === 'custom', SOURCE_BOUNDARY);
   // Translation is keyed by each cue's id; everything else reads passages, which cost far less.
   const batches = sourceBatches(
     request.task === 'translate' ? request.transcript.cues : mergeCues(request.transcript.cues),

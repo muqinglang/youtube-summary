@@ -88,7 +88,7 @@ function sessionKey(videoId: string): string {
   return `learning-session:${videoId}`;
 }
 
-type View = 'retell' | { end: number } | undefined;
+type View = 'retell' | { end: number; practice?: boolean } | undefined;
 
 function learningUrl(video: VideoInfo, sourceTabId: Source, view?: View): string {
   const url = new URL(chrome.runtime.getURL('learn.html'));
@@ -97,6 +97,7 @@ function learningUrl(video: VideoInfo, sourceTabId: Source, view?: View): string
     videoId: video.id,
     start: String(Math.max(0, video.currentTime)),
     ...(view === 'retell' ? { view } : view ? { end: String(view.end) } : {}),
+    ...(typeof view === 'object' && view.practice ? { view: 'practice' } : {}),
   }).toString();
   return url.href;
 }
@@ -347,12 +348,15 @@ export async function openLearningForVideo(
   if (!parsed.success) throw new AiError('Invalid video address.');
   const at = z.number().finite().min(0).max(604800).optional().safeParse(start);
   if (!at.success) throw new AiError('Invalid time.');
-  const landing = z.literal('retell').optional().safeParse(view);
+  const landing = z.enum(['retell', 'practice']).optional().safeParse(view);
   if (!landing.success) throw new AiError('Invalid place to open.');
   if (end !== undefined && (typeof end !== 'number' || !Number.isFinite(end) ||
-    at.data === undefined || end <= at.data || end > 604800 || landing.data))
+    at.data === undefined || end <= at.data || end > 604800 || landing.data === 'retell'))
     throw new AiError('Invalid clip range.');
-  const destination = typeof end === 'number' ? { end } : landing.data;
+  if (landing.data === 'practice' && end === undefined) throw new AiError('Missing clip range.');
+  const destination: View = typeof end === 'number'
+    ? { end, practice: landing.data === 'practice' }
+    : landing.data === 'retell' ? 'retell' : undefined;
   const video: VideoInfo = {
     id: parsed.data,
     url: `https://www.youtube.com/watch?v=${parsed.data}`,

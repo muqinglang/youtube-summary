@@ -1,4 +1,4 @@
-import type { Cue } from '../shared/types';
+import type { Cue, ListeningPick } from '../shared/types';
 import type { PlaybackState } from './youtube-player';
 import { findCueIndex, formatTime } from '../core/transcript';
 
@@ -33,6 +33,16 @@ export function validSegment(range: Segment): boolean {
     range.end > range.start &&
     range.end <= 604800
   );
+}
+
+export function validPick(value: unknown): value is ListeningPick {
+  if (!value || typeof value !== 'object') return false;
+  const pick = value as ListeningPick;
+  return validSegment(pick) && pick.end - pick.start <= 120 &&
+    typeof pick.title === 'string' && typeof pick.reason === 'string' &&
+    typeof pick.level === 'string' && /^[ABC][12]$/.test(pick.level) &&
+    Array.isArray(pick.phrases) && pick.phrases.length > 0 && pick.phrases.length <= 5 &&
+    pick.phrases.every(phrase => typeof phrase === 'string');
 }
 
 export function cueRange(cues: Segment[], a: number, b = a): Segment | undefined {
