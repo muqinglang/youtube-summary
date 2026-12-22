@@ -1,6 +1,6 @@
 {
   "name": "sidenote-youtube",
-  "version": "0.8.5",
+  "version": "0.8.4",
   "private": true,
   "type": "module",
   "description": "带着问题看懂 YouTube 视频：双语字幕、AI 引导问题与问答，用英语复述并获得点评；收藏视频，在学习中心整理笔记。",
