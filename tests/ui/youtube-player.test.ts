@@ -56,6 +56,37 @@ describe('learning player video identity', () => {
       .filter((command) => ['loadModule', 'unloadModule'].includes(command.func));
   }
 
+  it('loops only on real ends and ignores duplicate end packets and manual pauses', () => {
+    receive(delivery(videoId));
+    playerWindow.postMessage.mockClear();
+    player.loopVideo = true;
+    receive({ event: 'infoDelivery', info: { currentTime: 299.99, playerState: 2 } });
+    expect(playerWindow.postMessage).not.toHaveBeenCalled();
+    receive({ event: 'onStateChange', info: 0 });
+    receive({ event: 'infoDelivery', info: { currentTime: 300, playerState: 0 } });
+    const commands = () => playerWindow.postMessage.mock.calls.map(([raw]) => JSON.parse(String(raw)));
+    expect(commands()).toMatchObject([{ func: 'seekTo', args: [0, true] }, { func: 'playVideo' }]);
+    receive({ event: 'onStateChange', info: 1 });
+    receive({ event: 'infoDelivery', info: { playerState: 0 } });
+    expect(commands()).toHaveLength(4);
+    player.loopVideo = false;
+    receive(delivery(videoId));
+    receive({ event: 'onStateChange', info: 0 });
+    expect(commands()).toHaveLength(4);
+  });
+
+  it('starts a finished video when looping is selected and never replays another video', () => {
+    receive(delivery(videoId));
+    playerWindow.postMessage.mockClear();
+    receive({ event: 'onStateChange', info: 0 });
+    player.loopVideo = true;
+    expect(playerWindow.postMessage).toHaveBeenCalledTimes(2);
+    receive(delivery(otherId));
+    playerWindow.postMessage.mockClear();
+    receive({ event: 'onStateChange', info: 0 });
+    expect(playerWindow.postMessage).not.toHaveBeenCalled();
+  });
+
   it('disables native CC at readiness and one delayed module event without an unload loop', () => {
     expect(new URL(frame.src).searchParams.get('cc_load_policy')).toBe('0');
     expect(new URL(frame.src).searchParams.get('cc_lang_pref')).toBe('en');

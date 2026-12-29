@@ -1580,6 +1580,11 @@ test('study captions follow, translate and loop a whole sentence across rolling 
 
 // eslint-disable-next-line no-empty-pattern
 test('AI Picks loop a recommendation, cache it and reopen it from Listening clips', async ({}, testInfo) => {
+  // Make the cached transcript available before the player finishes its handshake.
+  await learning.route('https://www.youtube.com/embed/**', route => route.fulfill({
+    contentType: 'text/html',
+    body: youtubeEmbedFixture(true, true),
+  }), {times: 1});
   await learning.reload();
   await expect(panel.locator('.cue')).toHaveCount(4);
   await learning.locator('#settings').click();
@@ -1605,6 +1610,7 @@ test('AI Picks loop a recommendation, cache it and reopen it from Listening clip
   await pick.click();
   await expect(panel.locator('#tab-transcript')).toHaveAttribute('aria-selected','true');
   await expect(learning.locator('#clip-range')).toHaveText('0:10.0 – 0:35.0');
+  await embed.locator('video').evaluate(video => { video.dataset.allowReady = 'true'; });
   await expect(learning.locator('#loop-status')).toHaveText('1/3');
   await expect(learning.locator('#loop-save')).toHaveAttribute('aria-pressed','true');
   const media = embed.locator('video');
@@ -1638,5 +1644,111 @@ test('AI Picks loop a recommendation, cache it and reopen it from Listening clip
     await expect(learning.locator('#loop-save')).toHaveAttribute('aria-pressed','false');
   } finally {
     await center.close();
+  }
+});
+
+// eslint-disable-next-line no-empty-pattern
+test('AI Vocab marks captions on demand and restores cached hints for the same text', async ({}, testInfo) => {
+  await learning.reload();
+  await expect(panel.locator('.cue')).toHaveCount(4);
+  await learning.locator('#settings').click();
+  await panel.locator('#provider').selectOption('openai');
+  await panel.locator('#api-key').fill('fixture-vocab-key');
+  await panel.locator('#save-settings').click();
+  await expect(panel.locator('#settings-dialog')).toBeHidden();
+  await panel.locator('#tab-transcript').click();
+  const calls = () => provider.calls.filter(call => call.system.includes('"marks":[')).length;
+  const line = "Chandler, don't spill the beans!";
+  const file = {
+    name: 'vocab.srt', mimeType: 'text/plain',
+    buffer: Buffer.from(`1
+00:00:00,000 --> 00:00:35,000
+${line}
+
+2
+00:00:35,000 --> 00:00:45,000
+They wouldn’t have put it there if it didn’t do something.`),
+  };
+  await panel.locator('#subtitle-file').setInputFiles(file);
+  await expect(panel.locator('.cue')).toHaveCount(2);
+  await panel.locator('[data-cue="0"] time').click();
+  await expect(learning.locator('#original')).toHaveText(line);
+  const toggle = panel.locator('#vocab-toggle');
+  await toggle.click();
+  await expect(panel.locator('#vocab-start')).toBeVisible();
+  expect(calls()).toBe(0);
+  await panel.locator('#vocab-start').click();
+  await expect(panel.locator('.slang-note')).toHaveText('spill the beans · 泄露秘密');
+  await expect(panel.locator('.original .vocab-focus')).toHaveText('wouldn’t have put');
+  await expect(learning.locator('#original .vocab-optional')).toHaveText('Chandler');
+  await expect(learning.locator('#original .vocab-slang')).toHaveText('spill the beans');
+  await expect(panel.locator('[data-cue="0"] .original')).toHaveText(line);
+  await learning.screenshot({ path: testInfo.outputPath('vocab.png') });
+  await toggle.click();
+  await expect(panel.locator('.slang-note')).toHaveCount(0);
+  await expect(learning.locator('#original span')).toHaveCount(0);
+  await expect(learning.locator('#original')).toHaveText(line);
+  await toggle.click();
+  await expect(panel.locator('.slang-note')).toHaveCount(1);
+  await panel.locator('#subtitle-file').setInputFiles(file);
+  await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+  await toggle.click();
+  await expect(panel.locator('.slang-note')).toHaveCount(1);
+  expect(calls()).toBe(1);
+  await panel.locator('.original .vocab-slang').click({position: {x: 6, y: 7}});
+  await expect(panel.locator('.word-actions').getByRole('button', {name: 'Copy “spill”'})).toBeVisible();
+});
+
+// eslint-disable-next-line no-empty-pattern
+test('loop menu switches between infinite clip, entire video and normal playback', async ({}, testInfo) => {
+  const page = await context.newPage();
+  try {
+    await page.goto(new URL('learn.html?source=embed&videoId=TESTVIDEO01&start=12', learning.url()).href);
+    const media = page.frameLocator('#player').locator('video');
+    const drawer = page.frameLocator('#study-panel');
+    await expect(media).toHaveAttribute('data-connected', 'true');
+    await expect(drawer.locator('.cue')).toHaveCount(4);
+    const toggle = page.locator('#repeat-toggle');
+    const choose = async (mode: string) => {
+      await toggle.click();
+      await page.locator(`[data-repeat="${mode}"]`).click();
+      await expect(toggle).toHaveAttribute('data-mode', mode);
+    };
+    const jump = (seconds: number) => media.evaluate((v: HTMLVideoElement, t) => {
+      v.currentTime = t;
+    }, seconds);
+    await expect(page.locator('#elapsed')).toHaveText('0:12');
+    await choose('clip');
+    await expect(page.locator('#clip-range')).toHaveText('0:10.0 – 0:20.0');
+    await expect(page.locator('#loop-count')).toHaveValue('Infinity');
+    await expect(page.locator('#loop-next')).toBeDisabled();
+    for (let i = 2; i <= 4; i++) {
+      await expect.poll(() => media.evaluate((v: HTMLVideoElement) =>
+        !v.paused && v.currentTime >= 10 && v.currentTime < 12)).toBe(true);
+      await jump(20.1);
+      await expect(page.locator('#loop-status')).toHaveText(i + '/∞');
+    }
+    await choose('video');
+    await expect(page.locator('#loop-tools')).toBeHidden();
+    await expect(drawer.locator('.in-clip')).toHaveCount(0);
+    await expect(page.locator('#loop-count')).toHaveValue('3');
+    await jump(44.7);
+    await expect.poll(() => media.evaluate((v: HTMLVideoElement) => !v.paused && v.currentTime < 2)).toBe(true);
+    await toggle.click();
+    await expect(page.locator('#repeat-range')).toHaveText('0:10.0 – 0:20.0');
+    await page.screenshot({path: testInfo.outputPath('repeat-menu.png')});
+    await page.locator('[data-repeat="clip"]').click();
+    await expect(page.locator('#clip-range')).toHaveText('0:10.0 – 0:20.0');
+    await choose('off');
+    await expect(page.locator('#loop-tools')).toBeHidden();
+    await jump(22);
+    await expect(page.locator('#elapsed')).toHaveText('0:22');
+    await choose('video');
+    await choose('off');
+    await jump(44.7);
+    await expect.poll(() => media.evaluate((v: HTMLVideoElement) => v.ended)).toBe(true);
+    await expect(page.locator('#play')).toHaveAttribute('data-paused','true');
+  } finally {
+    await page.close();
   }
 });

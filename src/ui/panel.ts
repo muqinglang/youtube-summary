@@ -33,12 +33,14 @@ import type {
   RunMode,
   RuntimeEvent,
   Transcript,
+  VocabMark,
   WordSense,
   VideoInfo,
   LibraryMatch,
   DisplayMode,
 } from '../shared/types';
 import { cacheKey, clearCache, readCache, writeCache } from './cache';
+import { highlightText, slangNotes, vocabHighlights, type Highlight } from './vocabulary';
 import {
   accountCloud,
   MAX_CLIPS,
@@ -986,6 +988,7 @@ function resetResults(): void {
 }
 
 function resetVideo(): void {
+  resetVocabulary();
   state.loadVersion++;
   closeExplainPanel();
   attemptedTrackSets.clear();
@@ -1080,6 +1083,7 @@ function installTranscript(transcript: Transcript): void {
   if (!transcript.cues.length) throw new Error('The subtitle file has no usable lines.');
   if (explainSubject) closeExplainPanel();
   state.transcript = transcript;
+  resetVocabulary();
   selectingClip = false;
   clipAnchor = undefined;
   if (workspace) {
@@ -1166,11 +1170,11 @@ function glossaryMarks(cues: Cue[]): Map<number, GlossaryTerm[]> {
  * Ranges are collected against the clean text and spliced in one pass. Wrapping them one at a
  * time would let a later term match inside an earlier term's title attribute.
  */
-function markTerms(escaped: string, terms: GlossaryTerm[], lookup = ''): string {
-  const haystack = escaped.toLocaleLowerCase();
-  const ranges: { at: number; end: number; className: string; title: string }[] = [];
+function markTerms(text: string, terms: GlossaryTerm[], lookup: string, vocab?: VocabMark[]): string {
+  const haystack = text.toLocaleLowerCase();
+  const ranges: Highlight[] = [];
   // The word just looked up is marked first, so a glossary term never takes its place.
-  const needle = esc(lookup).toLocaleLowerCase();
+  const needle = lookup.toLocaleLowerCase();
   const found = needle ? haystack.indexOf(needle) : -1;
   if (found >= 0)
     ranges.push({
@@ -1179,14 +1183,13 @@ function markTerms(escaped: string, terms: GlossaryTerm[], lookup = ''): string 
       className: 'word-hit',
       title: `Explaining “${lookup}”`,
     });
+  ranges.push(...vocabHighlights(vocab));
   for (const term of terms) {
-    const text = esc(term.term).toLocaleLowerCase();
+    const text = term.term.toLocaleLowerCase();
     if (!text) continue;
     const at = haystack.indexOf(text);
     if (at < 0) continue;
     const end = at + text.length;
-    // A term already covered by an earlier mark is skipped rather than nested.
-    if (ranges.some((range) => at < range.end && range.at < end)) continue;
     ranges.push({
       at,
       end,
@@ -1194,14 +1197,7 @@ function markTerms(escaped: string, terms: GlossaryTerm[], lookup = ''): string 
       title: `${TERM_LABELS[term.kind]} · ${term.meaning || 'The subtitles do not explain it.'}`,
     });
   }
-  ranges.sort((a, b) => a.at - b.at);
-  let output = '';
-  let cursor = 0;
-  for (const { at, end, className, title } of ranges) {
-    output += `${escaped.slice(cursor, at)}<span class="${className}" title="${esc(title)}">${escaped.slice(at, end)}</span>`;
-    cursor = end;
-  }
-  return output + escaped.slice(cursor);
+  return highlightText(text, ranges);
 }
 
 let selectedTerm = '';
@@ -1980,6 +1976,72 @@ function cueAction(icon: keyof typeof cueIcons, index: number, label: string) {
   </button>`;
 }
 
+const vocabByLine = new Map<number, VocabMark[]>();
+let vocabReady = false;
+
+function resetVocabulary() {
+  vocabByLine.clear();
+  vocabReady = false;
+  $('#vocab-bar').hidden = true;
+  $('#vocab-toggle').setAttribute('aria-pressed', 'false');
+  $('#vocab-status').textContent = '';
+}
+
+function visibleVocabulary(index: number) {
+  return $('#vocab-bar').hidden ? undefined : vocabByLine.get(index);
+}
+
+function showVocabulary(marks: VocabMark[], complete: boolean) {
+  if (complete) vocabByLine.clear();
+  for (const mark of marks) {
+    const row = vocabByLine.get(mark.line) ?? [];
+    row.push(mark);
+    vocabByLine.set(mark.line, row);
+  }
+  vocabReady = complete;
+  if (complete) {
+    $('#vocab-prompt').hidden = true;
+    $('#vocab-status').textContent = marks.length ? marks.length + ' marks' : 'No highlights found';
+  }
+  renderTranscript();
+  updatePlayback();
+}
+
+async function toggleVocabulary() {
+  const bar = $('#vocab-bar');
+  bar.hidden = !bar.hidden;
+  $('#vocab-toggle').setAttribute('aria-pressed', String(!bar.hidden));
+  renderTranscript();
+  updatePlayback();
+  const transcript = state.transcript;
+  if (bar.hidden || vocabReady || !transcript || !state.settings) return;
+  $('#vocab-prompt').hidden = true;
+  $('#vocab-status').textContent = 'Checking saved marks…';
+  const saved = await findSaved({ task: 'vocab', ...aiContext() }, state.settings).catch(() => undefined);
+  if (transcript !== state.transcript || bar.hidden || vocabReady || state.jobTask === 'vocab') return;
+  if (saved?.task === 'vocab') showVocabulary(saved.marks, true);
+  else {
+    $('#vocab-status').textContent = '';
+    $('#vocab-prompt').hidden = false;
+  }
+}
+
+async function analyzeVocabulary() {
+  if (state.job || vocabReady) return;
+  vocabByLine.clear();
+  const transcript = state.transcript;
+  const result = await run({ task: 'vocab', ...aiContext() });
+  if (transcript !== state.transcript) return;
+  if (result?.task === 'vocab') showVocabulary(result.marks, true);
+  else if (!vocabReady) {
+    $('#vocab-status').textContent = '';
+    $('#vocab-prompt').hidden = false;
+    vocabByLine.clear();
+    renderTranscript();
+    updatePlayback();
+  }
+}
+
 function renderTranscript(): void {
   const cues = state.transcript?.cues;
   if (!cues) return;
@@ -2001,8 +2063,9 @@ function renderTranscript(): void {
     const marked = marks.get(index);
     const lookup =
       explainSubject?.mode === 'word' && explainSubject.cue === index ? explainSubject.term : '';
+    const vocab = visibleVocabulary(index);
     const source =
-      marked || lookup ? markTerms(esc(cue.text), marked ?? [], lookup) : esc(cue.text);
+      marked || lookup || vocab ? markTerms(cue.text, marked ?? [], lookup, vocab) : esc(cue.text);
     const original =
       state.listMode !== 'translated' ? `<span class="original">${source}</span>` : '';
     const translated =
@@ -2023,7 +2086,7 @@ function renderTranscript(): void {
       `<div class="cue-row">
         <button class="cue${active ? ' active' : ''}" data-cue="${index}" data-seek="${cue.start}"${active ? ' aria-current="true"' : ''}>
           <span class="cue-number" aria-hidden="true">${index + 1}</span>
-          ${original}${translated}${pending}
+          ${original}${original && vocab ? slangNotes(cue.text, vocab) : ''}${translated}${pending}
           <time>${time} – ${formatTime(cue.end)}</time>
         </button>
         <div class="cue-actions">
@@ -2102,6 +2165,7 @@ function updatePlayback(): void {
   const cue = cues[index];
   const enabled = $<HTMLInputElement>('#overlay-enabled').checked;
   const overlay = {
+    vocab: workspace && enabled && state.displayMode !== 'translated' ? visibleVocabulary(index) : undefined,
     original: state.displayMode === 'translated' ? '' : cue?.text || '',
     translated: state.displayMode === 'original' ? '' : state.translations[cue?.id || ''] || '',
     visible: enabled && Boolean(cue),
@@ -2127,6 +2191,11 @@ function updateActions(): void {
     Boolean(state.job) ||
     savingTranslationEngine;
   $<HTMLButtonElement>('#translate-btn').disabled = unavailable;
+  const marking = state.jobTask === 'vocab';
+  $<HTMLButtonElement>('#vocab-toggle').disabled = !state.transcript || state.loading || marking;
+  $<HTMLButtonElement>('#vocab-start').disabled = unavailable;
+  $('#vocab-stop').hidden = !marking;
+  if (marking) $('#vocab-prompt').hidden = true;
   document.querySelectorAll<HTMLButtonElement>('[data-find-picks]').forEach(button => {
     button.disabled = unavailable;
     button.title = state.transcript ? 'Uses your connected AI' : 'Load English subtitles first';
@@ -2166,6 +2235,7 @@ function updateActions(): void {
   $('#job-status').dataset.task = state.jobTask ?? 'guide';
   $('#job-status').hidden =
     !state.job ||
+    marking ||
     state.jobTask === 'translate' ||
     state.jobTask === 'explain' ||
     state.jobTask === 'ask' ||
@@ -2253,7 +2323,7 @@ function updateProgress(progress: JobProgress): void {
  */
 function resultKey(request: AiRequest, settings: PublicSettings, legacy = false): Promise<string> {
   // The watch tab and Learning center may supply different URLs, titles or track IDs.
-  if (request.task === 'picks') return cacheKey({
+  if (request.task === 'picks' || request.task === 'vocab') return cacheKey({
     task: request.task, videoId: request.video.id, language: request.language,
     cues: request.transcript.cues.map(({start, end, text}) => [start, end, text]),
   });
@@ -2297,6 +2367,14 @@ async function findSaved(
 ): Promise<AiResult | undefined> {
   const key = await resultKey(request, settings);
   const found = await savedResult(key, request.task);
+  if (request.task === 'vocab') {
+    if (found?.task !== 'vocab' || !Array.isArray(found.marks) || !found.marks.every(mark =>
+      mark && Number.isInteger(mark.line) && Number.isInteger(mark.at) && Number.isInteger(mark.end) &&
+      mark.at >= 0 && mark.end > mark.at && mark.end <= (request.transcript.cues[mark.line]?.text.length ?? 0) &&
+      ['slang', 'focus', 'optional'].includes(mark.kind) && typeof mark.gloss === 'string' && mark.gloss.length <= 64
+    )) return;
+    return found;
+  }
   if (request.task === 'picks') {
     if (found?.task !== 'picks' || !Array.isArray(found.picks) || !found.picks.length ||
         found.picks.length > 5 || !found.picks.every(validPick)) return;
@@ -2360,7 +2438,13 @@ async function run(request: AiRequest, force = false): Promise<AiResult | undefi
       return cached;
     }
     if (controller.signal.aborted || version !== state.loadVersion) return;
-    const result = await runJob(request, controller.signal, updateProgress);
+    const result = await runJob(request, controller.signal, progress => {
+      if (controller.signal.aborted || version !== state.loadVersion) return;
+      if (request.task === 'vocab') {
+        $('#vocab-status').textContent = `Marking… ${progress.completed}/${progress.total}`;
+        if (progress.vocab?.length) showVocabulary(progress.vocab, false);
+      } else updateProgress(progress);
+    });
     if (controller.signal.aborted || version !== state.loadVersion) return;
     const currentSettings = await send<PublicSettings>({ type: 'settings:get' });
     const sameProvider =
@@ -3366,6 +3450,9 @@ function bindEvents(): void {
   on('#import-open', 'click', () => $<HTMLInputElement>('#subtitle-file').click());
   on('#subtitle-file', 'change', importTranscript);
   on('#translate-btn', 'click', () => forceTranslateAll());
+  on('#vocab-toggle', 'click', toggleVocabulary);
+  on('#vocab-start', 'click', analyzeVocabulary);
+  on('#vocab-stop', 'click', () => state.job?.abort());
   on('#auto-translate', 'change', async () => {
     const autoTranslate = $<HTMLInputElement>('#auto-translate').checked;
     if (!autoTranslate) cancelTranslator();

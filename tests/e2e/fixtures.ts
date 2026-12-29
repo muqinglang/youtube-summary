@@ -118,7 +118,7 @@ export function youtubeFixture(
 }
 
 /** A real media element implementing the embedded player's documented postMessage exchange. */
-export function youtubeEmbedFixture(english = true): string {
+export function youtubeEmbedFixture(english = true, delayReady = false): string {
   return `<!doctype html><html><head><meta charset="utf-8"><style>html,body{margin:0;width:100%;height:100%;background:#151515}video{width:100%;height:100%;object-fit:contain}#native-captions{position:absolute;bottom:50px;left:25%;color:white;background:#000b;padding:4px}</style></head><body><video controls preload="auto" src="/fixture.wav"></video><div id="native-captions">Native captions should disappear</div><script>
     const video=document.querySelector('video');
     const captions=document.querySelector('#native-captions');
@@ -144,6 +144,7 @@ export function youtubeEmbedFixture(english = true): string {
     window.addEventListener('message',async(event)=>{
       if(event.source!==parent||event.origin!==parentOrigin)return;
       let data;try{data=typeof event.data==='string'?JSON.parse(event.data):event.data;}catch{return;}
+      if(data.event==='listening' && ${delayReady} && !video.dataset.allowReady)return;
       if(data.event==='listening'){connected=true;video.dataset.connected='true';send('onReady');send('initialDelivery',{apiInterface:['playVideo','pauseVideo','seekTo','setPlaybackRate','loadModule','unloadModule'],videoData:{video_id:location.pathname.split('/').pop()}});report();return;}
       if(data.event!=='command')return;
       window.__playerCommands.push({func:data.func,args:data.args});
@@ -271,6 +272,12 @@ export async function startProvider() {
         }
         const content = system.includes('connection test')
           ? { ok: true }
+          : system.includes('"marks":[')
+            ? { marks: [
+                { line: 0, phrase: 'spill the beans', kind: 'slang', gloss: '泄露秘密' },
+                { line: 0, phrase: 'Chandler', kind: 'optional', gloss: '人名' },
+                { line: 1, phrase: "wouldn't have put", kind: 'focus', gloss: '当时就不会放' },
+              ] }
           : system.includes('"picks":[')
             ? { picks: [{
                 first: 1, last: 2, title: 'Making a decision', level: 'B1', score: 91,

@@ -7,6 +7,7 @@
     <title>Sidenote</title>
     <link rel="icon" href="icons/32.png" />
     <link rel="stylesheet" href="panel.css" />
+    <link rel="stylesheet" href="vocabulary.css" />
     <script type="module" src="panel.js"></script>
   </head>
   <body>
@@ -110,6 +111,7 @@
             <button id="engine-google" class="engine-tab" aria-selected="true">Default</button
             ><button id="engine-ai" class="engine-tab" aria-selected="false">AI</button>
           </div>
+          <button id="vocab-toggle" aria-pressed="false" aria-controls="vocab-bar" title="Preview slang and useful English expressions">AI Vocab</button>
           <div class="list-language" role="group" aria-label="Subtitle list language">
             <button data-list-mode="original" aria-pressed="false">English</button
             ><button data-list-mode="bilingual" aria-pressed="true">中英</button>
@@ -125,6 +127,19 @@
           >
             ⚙
           </button>
+        </div>
+        <div id="vocab-bar" hidden>
+          <div class="vocab-legend">
+            <span class="vocab-slang">俚语 / 习语</span>
+            <span class="vocab-focus">重点练习</span>
+            <span class="vocab-optional">了解即可</span>
+            <span id="vocab-status" role="status"></span>
+            <button id="vocab-stop" class="text-button" hidden>Cancel</button>
+          </div>
+          <div id="vocab-prompt">
+            <span>Analyze all subtitles with your AI. Charges may apply.</span>
+            <button id="vocab-start" class="button small">Mark video</button>
+          </div>
         </div>
         <div class="settings-drawer" id="settings-drawer" hidden>
           <div class="drawer-field" id="subtitle-languages">English → 简体中文</div>

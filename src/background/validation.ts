@@ -71,6 +71,12 @@ export const aiRequestSchema: z.ZodType<AiRequest> = z.discriminatedUnion('task'
     language,
   }),
   z.object({
+    task: z.literal('vocab'),
+    video: videoSchema,
+    transcript: transcriptSchema,
+    language,
+  }),
+  z.object({
     task: z.literal('picks'),
     video: videoSchema,
     transcript: transcriptSchema,

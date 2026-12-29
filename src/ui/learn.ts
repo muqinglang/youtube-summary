@@ -2,14 +2,15 @@ import '../shared/zod-setup';
 import { formatTime } from '../core/transcript';
 import { videoInfoSchema } from '../content/protocol';
 import { isEnglish, NO_ENGLISH_CAPTIONS } from '../shared/subtitle-language';
-import type { LearningPreferences, RuntimeRequest, Transcript, VideoInfo } from '../shared/types';
+import type { LearningPreferences, RuntimeRequest, Transcript, VideoInfo, VocabMark } from '../shared/types';
+import { highlightText, vocabHighlights } from './vocabulary';
 import { element as $, errorMessage } from './dom';
 import { isSaved, readFavorites, setFavorite, syncFavorites } from './favorites';
 import { EmbeddedSource } from './embedded-source';
 import { accountCloud } from './notes';
 import { send } from './runtime';
 import { YoutubePlayer } from './youtube-player';
-import { practiceKey, validSegment } from './practice';
+import { practiceKey, validSegment, type Segment } from './practice';
 import { practiceControls, type PublishRange } from './practice-controls';
 
 const params = new URLSearchParams(location.search);
@@ -23,6 +24,8 @@ const panel = $<HTMLIFrameElement>('#study-panel');
 let video: VideoInfo;
 let player: YoutubePlayer;
 let loops: ReturnType<typeof practiceControls>;
+let playerReady = false;
+let pendingRepeat: Segment | undefined;
 let loadingMetadata: Promise<void>;
 let sourcePoll = 0;
 let fetchingMetadata = false;
@@ -31,7 +34,8 @@ let transcriptRequestId = 0;
 let timelinePointerId: number | undefined;
 let preferences: LearningPreferences | undefined;
 /** The cue the panel last asked to show, and when it is spoken. */
-let caption: { start: number; end: number; original: string; translated: string } | undefined;
+let caption: { start: number; end: number; original: string; translated: string; vocab?: VocabMark[] } | undefined;
+let paintedPage = -1;
 /** That cue cut into pieces that fit each row, at the width they were measured at. */
 let captionPieces = { width: -1, original: [''], translated: [''] };
 const words = new Intl.Segmenter(undefined, { granularity: 'word' });
@@ -74,6 +78,7 @@ function markMenu(container: string, value: string) {
 
 function closeMenus(except?: string) {
   for (const [menu, toggle] of [
+    ['#repeat-menu', '#repeat-toggle'],
     ['#speed-menu', '#speed-toggle'],
     ['#volume-menu', '#volume-toggle'],
     ['#captions-menu', '#captions-toggle'],
@@ -164,14 +169,14 @@ function paginate(row: HTMLElement, text: string): string[] {
 }
 
 /** Weighted by length, so a short last piece is not held on screen as long as a full one. */
-function pieceAt(pieces: string[], progress: number): string {
+function pieceAt(pieces: string[], progress: number): number {
   const total = pieces.reduce((sum, piece) => sum + piece.length, 0);
   let offset = Math.min(Math.max(progress, 0), 1) * total;
-  for (const piece of pieces) {
-    if (offset < piece.length) return piece;
+  for (const [index, piece] of pieces.entries()) {
+    if (offset < piece.length) return index;
     offset -= piece.length;
   }
-  return pieces[pieces.length - 1] ?? '';
+  return pieces.length - 1;
 }
 
 /** Only unusually long cues need to advance through multiple pages while playing. */
@@ -180,18 +185,31 @@ function paintCaption() {
   const original = $('#original');
   const translated = $('#translated');
   const width = $('#subtitles').clientWidth;
-  if (width !== captionPieces.width)
+  if (width !== captionPieces.width) {
+    paintedPage = -1;
     captionPieces = {
       width,
       original: paginate(original, caption.original),
       translated: paginate(translated, caption.translated),
     };
+  }
   const span = caption.end - caption.start;
   const progress = span > 0 ? (video.currentTime - caption.start) / span : 0;
-  const nextOriginal = pieceAt(captionPieces.original, progress);
-  const nextTranslated = pieceAt(captionPieces.translated, progress);
+  const page = pieceAt(captionPieces.original, progress);
+  const nextTranslated = captionPieces.translated[pieceAt(captionPieces.translated, progress)] ?? '';
   // Only on change: this runs on every playback update, and rewriting the same text still lays out.
-  if (original.textContent !== nextOriginal) original.textContent = nextOriginal;
+  if (paintedPage !== page) {
+    paintedPage = page;
+    const piece = captionPieces.original[page] ?? '';
+    if (caption.vocab?.length && piece) {
+      // Pagination trims whitespace. Locate each page in order, including repeated phrases.
+      let offset = 0;
+      for (const part of captionPieces.original.slice(0, page))
+        offset = caption.original.indexOf(part, offset) + part.length;
+      offset = caption.original.indexOf(piece, offset);
+      original.innerHTML = highlightText(piece, vocabHighlights(caption.vocab, offset));
+    } else original.textContent = piece;
+  }
   if (translated.textContent !== nextTranslated) translated.textContent = nextTranslated;
 }
 
@@ -295,6 +313,7 @@ async function request(request: RuntimeRequest): Promise<unknown> {
       start: command.start,
       end: command.end,
       original: visible ? command.original : '',
+      vocab: visible ? command.vocab : undefined,
       translated: visible ? command.translated : '',
     };
     captionPieces.width = -1;
@@ -392,14 +411,20 @@ async function initialize() {
         paused: state.paused,
       };
       $('#player-error').hidden = true;
-      if (playOnReady && player.matchesVideo && state.duration > 0) {
-        playOnReady = false;
-        if (loops.practice.range === undefined) loops.repeat(preset);
+      if (!playerReady && player.matchesVideo && state.duration > 0) {
+        playerReady = true;
+        // Cached picks can be clickable before the embed accepts seek/play. A closed or
+        // edited selection no longer has the same range object and must not start later.
+        if (pendingRepeat && pendingRepeat === loops.practice.range) loops.repeat(pendingRepeat);
+        else if (playOnReady && !loops.practice.range && !player.loopVideo) loops.repeat(preset);
+        pendingRepeat = undefined;
       }
       if (player.matchesVideo) loops.practice.tick(video);
       publishVideo();
     },
     (message) => {
+      pendingRepeat = undefined;
+      playOnReady = false;
       loops.interrupt();
       if (!player.matchesVideo) {
         caption = undefined;
@@ -492,6 +517,21 @@ async function initialize() {
   // throw and leave every binding after this one unregistered.
   paintVolume();
   on('#speed-toggle', () => toggleMenu('#speed-menu', '#speed-toggle'));
+  on('#repeat-toggle', () => {
+    loops.paintRepeat();
+    toggleMenu('#repeat-menu', '#repeat-toggle');
+  });
+  $('#repeat-options').addEventListener('click', (event) => {
+    const mode = (event.target as Element).closest<HTMLElement>('[data-repeat]')?.dataset.repeat;
+    if (mode !== 'off' && mode !== 'clip' && mode !== 'video') return;
+    closeMenus();
+    playOnReady = false;
+    pendingRepeat = undefined;
+    if (mode !== 'clip') panelAction('cancel-selection');
+    loops.selectRepeat(mode, playerReady);
+    if (mode === 'clip' && !playerReady) pendingRepeat = loops.practice.range;
+    $('#repeat-toggle').focus();
+  });
   on('#volume-toggle', () => toggleMenu('#volume-menu', '#volume-toggle'));
   on('#captions-toggle', () => toggleMenu('#captions-menu', '#captions-toggle'));
   on('#loop-edit', () => toggleMenu('#loop-menu', '#loop-edit'));
@@ -559,7 +599,10 @@ window.addEventListener('message', (event) => {
     }
     if (range && validSegment(range)) {
       closeMenus();
-      if (event.data.repeat === true) loops.repeat(range);
+      if (event.data.repeat === true && !playerReady && player.matchesVideo) {
+        loops.open(range);
+        pendingRepeat = loops.practice.range;
+      } else if (event.data.repeat === true) loops.repeat(range);
       else loops.open(range, true);
     }
     if (typeof saved === 'boolean') {

@@ -315,6 +315,19 @@ a.icon-btn {
 #play[data-paused=false] .play-shape { display: none; }
 #backward svg, #forward svg { width: 22px; height: 22px; }
 #speed-toggle { font-weight: 600; font-size: 14px; }
+#repeat-toggle:is([data-mode="clip"], [data-mode="video"]) {
+  color: var(--gold);
+  background: #f1cc5517;
+}
+#repeat-menu { right: -96px; width: 222px; }
+#repeat-options { grid-template-columns: 1fr; }
+#repeat-options button {
+  justify-content: flex-start;
+  padding-inline: 10px;
+  gap: 8px;
+}
+#repeat-options button:disabled { opacity: .55; cursor: default; }
+#repeat-range { margin-left: auto; font-size: 11px; color: var(--muted); }
 #captions-toggle[aria-pressed=true] { color: var(--gold); }
 #clock {
   flex: 1;

@@ -250,6 +250,14 @@ export type PublicSettings = Omit<Settings, 'apiKey' | 'sessionToken'> & {
 
 export type DisplayMode = 'bilingual' | 'original' | 'translated';
 
+export interface VocabMark {
+  line: number;
+  at: number;
+  end: number;
+  kind: 'slang' | 'focus' | 'optional';
+  gloss: string;
+}
+
 export type PlayerCommand =
   | { action: 'seek'; time: number }
   | { action: 'togglePlay' }
@@ -257,6 +265,7 @@ export type PlayerCommand =
   | { action: 'speed'; speed: number }
   | {
       action: 'overlay';
+      vocab?: VocabMark[];
       original: string;
       translated: string;
       visible: boolean;
@@ -276,6 +285,7 @@ export type PlayerCommand =
   | { action: 'close' };
 
 export interface JobProgress {
+  vocab?: VocabMark[];
   jobId: string;
   completed: number;
   total: number;
@@ -298,6 +308,7 @@ export type AiRequest =
   | { task: 'outline'; video: VideoInfo; transcript: Transcript; language: string }
   | { task: 'guide'; video: VideoInfo; transcript: Transcript; language: string }
   | { task: 'picks'; video: VideoInfo; transcript: Transcript; language: string }
+  | { task: 'vocab'; video: VideoInfo; transcript: Transcript; language: string }
   | { task: 'glossary'; video: VideoInfo; transcript: Transcript; language: string }
   | {
       task: 'explain';
@@ -338,6 +349,7 @@ export type AiResult =
   | { task: 'outline'; outline: Outline; notice?: string }
   | { task: 'guide'; guide: Guide; notice?: string }
   | { task: 'picks'; picks: ListeningPick[]; notice?: string }
+  | { task: 'vocab'; marks: VocabMark[]; notice?: string }
   | { task: 'glossary'; glossary: Glossary; notice?: string }
   | { task: 'explain'; explanation: Explanation; notice?: string }
   | { task: 'translate'; translations: Record<string, string>; notice?: string }

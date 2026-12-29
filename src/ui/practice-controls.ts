@@ -17,6 +17,10 @@ export function practiceControls(
   const gap = $<HTMLSelectElement>('#loop-gap');
   const advance = $<HTMLInputElement>('#loop-next');
   const region = $('#loop-region');
+  const repeatToggle = $('#repeat-toggle');
+  const clipOption = $<HTMLButtonElement>('[data-repeat="clip"]');
+  let previousCount = count.value;
+  let previousClip: Segment | undefined;
   let published: Segment | undefined;
   const practice = new Practice(player, render, (cause) => error(errorMessage(cause)));
   const duration = () => video().duration || 604800;
@@ -24,9 +28,46 @@ export function practiceControls(
 
   function settings() {
     const repeats = Number(count.value);
+    if (Number.isFinite(repeats)) previousCount = count.value;
     advance.disabled = !Number.isFinite(repeats) || !practice.cues.length;
     if (advance.disabled) advance.checked = false;
     practice.options = { repeats, gap: Number(gap.value), advance: advance.checked };
+  }
+
+  function paintRepeat() {
+    const mode = player.loopVideo ? 'video' : practice.active ? 'clip' : 'off';
+    const finite = mode === 'clip' && Number.isFinite(practice.options.repeats);
+    const label = mode === 'video' ? 'Entire video' : mode === 'clip'
+      ? 'Clip · ' + (finite ? practice.options.repeats + '×' : '∞') : 'Off';
+    repeatToggle.dataset.mode = mode;
+    repeatToggle.title = 'Loop playback · ' + label;
+    repeatToggle.setAttribute('aria-label', repeatToggle.title);
+    $('#repeat-now').textContent = label;
+    const clip = practice.range ?? previousClip;
+    clipOption.disabled = !clip && !practice.cues.length;
+    $('#repeat-range').textContent = clip
+      ? clipTime(clip.start) + ' – ' + clipTime(clip.end)
+      : clipOption.disabled ? 'Select a clip first' : 'Current line';
+    for (const button of document.querySelectorAll<HTMLElement>('[data-repeat]')) {
+      const selected = button.dataset.repeat === mode && !finite;
+      button.classList.toggle('is-current', selected);
+      button.setAttribute('aria-pressed', String(selected));
+    }
+  }
+
+  function selectRepeat(mode: 'off' | 'clip' | 'video', ready: boolean) {
+    if (mode === 'clip') {
+      const range = practice.range ?? previousClip ?? practice.cues[cueAt(practice.cues, current())];
+      if (!range) return;
+      count.value = 'Infinity';
+      settings();
+      open(range, ready);
+      return;
+    }
+    // Leave the playhead alone. Resetting also cancels a pending gap or auto-advance.
+    previousClip = mode === 'video' ? practice.range ?? previousClip : undefined;
+    player.loopVideo = mode === 'video';
+    practice.reset();
   }
   function paintRegion() {
     const range = practice.range;
@@ -36,6 +77,11 @@ export function practiceControls(
     region.style.right = Math.max(0, 100 - (range.end / duration()) * 100) + '%';
   }
   function render() {
+    if (!practice.range && count.value === 'Infinity') {
+      count.value = previousCount;
+      settings();
+    }
+    paintRepeat();
     const { range, phase, pass, options } = practice;
     $('#loop-tools').hidden = !range;
     if (!range) {
@@ -82,6 +128,8 @@ export function practiceControls(
     if (!range) return;
     const bounded = { start: range.start, end: Math.min(range.end, duration()) };
     if (!validSegment(bounded)) return error('Choose a start before the end of the clip.');
+    player.loopVideo = false;
+    previousClip = undefined;
     if (play) practice.start(bounded);
     else {
       if (!video().paused || practice.active) player.pause();
@@ -158,11 +206,15 @@ export function practiceControls(
     if (key === 'r') open(currentRange(), true);
     if (key === 's') bookmark('save');
     if (key === 'escape' && practice.range) stop(true);
+    else if (key === 'escape' && player.loopVideo) selectRepeat('off', true);
   }
   settings();
+  paintRepeat();
   return {
     practice,
     open,
+    paintRepeat,
+    selectRepeat,
     repeat(range: Segment) {
       if (count.value === '1') count.value = '3';
       advance.checked = false;
@@ -172,12 +224,14 @@ export function practiceControls(
     shortcut,
     paintRegion,
     setCues(cues: Segment[]) {
+      previousClip = undefined;
       if (practice.cues.length) stop(true);
       practice.cues = cues;
       settings();
       render();
     },
     interrupt() {
+      if (player.loopVideo) selectRepeat('off', true);
       if (practice.active || practice.phase === 'done') practice.reset(practice.range);
     },
     togglePlay() {

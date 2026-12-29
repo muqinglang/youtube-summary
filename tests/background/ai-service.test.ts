@@ -53,6 +53,42 @@ function clientReturning(value: unknown): JsonClient {
 }
 
 describe('AI workflows', () => {
+  it('matches exact words on the indicated line, preserves apostrophes and prefers idioms', async () => {
+    const lines = [
+      { id: 'a', start: 0, end: 5, text: 'Chandler, don’t spill the beans!' },
+      { id: 'b', start: 5, end: 10, text: 'They wouldn’t have put it there.' },
+    ];
+    const client = clientReturning({ marks: [
+      { line: 0, phrase: 'beans', kind: 'focus', gloss: '豆子' },
+      { line: 0, phrase: 'Chandler', kind: 'optional', gloss: '人名' },
+      { line: 0, phrase: 'spill the beans', kind: 'slang', gloss: '泄露秘密' },
+      { line: 1, phrase: "wouldn't have put", kind: 'focus', gloss: '就不会放' },
+      { line: 1, phrase: 'he', kind: 'focus', gloss: '他' },
+      { line: 1, phrase: 'beans', kind: 'slang', gloss: '豆子' },
+      { line: 2, phrase: 'it', kind: 'slang', gloss: '它' },
+      { line: 1, phrase: 'it', kind: 'unexpected', gloss: '它' },
+    ] });
+    const result = await runAi({task:'vocab',video,transcript:transcript(lines),language:'简体中文'},
+      DEFAULT_SETTINGS,signal(),undefined,client);
+    if (result.task !== 'vocab') throw new Error('Expected vocabulary');
+    expect(result.marks.map(m => [m.kind,lines[m.line]?.text.slice(m.at,m.end)])).toEqual([
+      ['slang','spill the beans'], ['focus','wouldn’t have put'], ['optional','Chandler'],
+    ]);
+  });
+
+  it('starts at the playhead and never applies a mark to the wrong batch', async () => {
+    const lines = Array.from({length: 61}, (_,i) => ({
+      id: String(i), start: i, end: i+1, text: 'Give it a go.',
+    }));
+    const client = clientReturning({marks:[{line:60,phrase:'give it a go',kind:'focus',gloss:'试试看'}]});
+    const progress = vi.fn();
+    const result = await runAi({task:'vocab',video:{...video,currentTime:60},transcript:transcript(lines),language:'简体中文'},
+      DEFAULT_SETTINGS,signal(),progress,client);
+    expect(client.json).toHaveBeenCalledTimes(2);
+    expect(progress).toHaveBeenCalledWith(expect.objectContaining({completed:1,total:2,vocab:[expect.objectContaining({line:60})]}));
+    expect(result).toMatchObject({task:'vocab',marks:[{line:60,at:0,end:12}]});
+  });
+
   it('ranks distinct listening clips at real sentence boundaries and checks phrases against the range', async () => {
     const lines = Array.from({length: 50}, (_,i) => ({
       id: String(i), start: i * 10 + 0.25, end: (i+1)*10 + 0.25, text: "It’s worth a try. Give it a go.",

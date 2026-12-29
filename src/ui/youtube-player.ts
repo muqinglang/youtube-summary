@@ -7,6 +7,8 @@ export interface PlaybackState {
 /** YouTube's embedded player owns playback. Only its own frame can update the local clock. */
 export class YoutubePlayer {
   private ready = false;
+  private ended = false;
+  private repeating = false;
   private sourceMatches = true;
   private attempts = 0;
   private readonly timer: number;
@@ -83,7 +85,7 @@ export class YoutubePlayer {
             this.state.currentTime = Math.max(0, info.currentTime);
           if (typeof info.duration === 'number' && Number.isFinite(info.duration))
             this.state.duration = Math.max(0, info.duration);
-          if (typeof info.playerState === 'number') this.state.paused = info.playerState !== 1;
+          if (typeof info.playerState === 'number') this.playbackStatus(info.playerState);
           this.onState({ ...this.state });
         }
         this.applyCaptionPolicy();
@@ -96,7 +98,7 @@ export class YoutubePlayer {
           this.applyCaptionPolicy();
         }
       } else if (message.event === 'onStateChange' && typeof message.info === 'number') {
-        this.state.paused = message.info !== 1;
+        this.playbackStatus(message.info);
         this.onState({ ...this.state });
       } else if (message.event === 'onError') {
         const code = Number(message.info);
@@ -146,6 +148,30 @@ export class YoutubePlayer {
   }
   get matchesVideo() {
     return this.sourceMatches;
+  }
+  get loopVideo() {
+    return this.repeating;
+  }
+  set loopVideo(enabled: boolean) {
+    if (enabled === this.repeating) return;
+    this.repeating = enabled;
+    if (enabled && this.ended) this.restartVideo();
+  }
+
+  // YouTube reports the same end through both infoDelivery and onStateChange.
+  // Re-arm only after playback resumes. Pausing near the end must not rewind.
+  private playbackStatus(status: number) {
+    this.state.paused = status !== 1;
+    if (status === 1) this.ended = false;
+    if (status !== 0 || this.ended) return;
+    this.ended = true;
+    if (this.repeating) this.restartVideo();
+  }
+
+  private restartVideo() {
+    if (!this.ready || !this.sourceMatches) return;
+    this.seek(0);
+    this.play();
   }
   /** Switch caption ownership explicitly, never once per cue or playback update. */
   setExternalCaptions(visible: boolean, reapply = false) {
