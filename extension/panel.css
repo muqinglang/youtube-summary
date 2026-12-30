@@ -1,12 +1,12 @@
 :root {
   color-scheme: dark;
-  --bg: #101112;
-  --surface: #191b1d;
-  --raised: #232628;
-  --border: #303437;
-  --text: #efefed;
-  --muted: #a6adaf;
-  --accent: #edc65b;
+  --bg: #131518;
+  --surface: #1b1e22;
+  --raised: #222529;
+  --border: #2c3035;
+  --text: #f2f3f5;
+  --muted: #a6adb7;
+  --accent: #f2cc60;
   /* The UI cuts of these faces are hinted for small sizes, which is where CJK goes blurry. */
   font:
     14px/1.6 'Segoe UI Variable Text',
@@ -230,14 +230,31 @@ a.text-button {
   margin-left: auto;
 }
 .notice {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  border-radius: 9px;
   background: #28251d;
   color: #e6cd87;
   border: 1px solid #625533;
-  padding: 10px 12px;
-  margin: 0 16px 12px;
+  padding: 10px 8px 10px 12px;
+  margin: 10px 14px 0;
   font-size: 12px;
   overflow-wrap: anywhere;
 }
+#notice-message { flex: 1; min-width: 0; }
+#notice-close {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  margin: -4px 0;
+  padding: 0;
+  border-radius: 6px;
+  color: inherit;
+}
+#notice-close:is(:hover, :focus-visible) { background: #ffffff18; }
 .notice.error {
   background: #302522;
   color: #ecc8bc;
@@ -246,7 +263,7 @@ a.text-button {
 .tabs {
   display: flex;
   padding: 0 8px;
-  border-block: 1px solid var(--border);
+  border-bottom: 1px solid var(--border);
   flex: none;
   overflow-x: auto;
   scrollbar-width: thin;
@@ -256,9 +273,11 @@ a.text-button {
   flex: 1 0 auto;
   padding: 14px 7px;
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   white-space: nowrap;
 }
+.tabs svg { vertical-align: -3px; margin-right: 6px; }
+@media (max-width: 465px) { .tabs svg { display: none; } }
 .tabs button[aria-selected='true'] {
   color: var(--accent);
 }
@@ -272,10 +291,10 @@ a.text-button {
   bottom: -1px;
 }
 .tabs small {
-  color: var(--accent);
-  background: #373120;
-  border-radius: 3px;
-  font-size: 12px;
+  color: #bac0c8;
+  background: #272a30;
+  border-radius: 5px;
+  font-size: 11px;
   padding: 1px 4px;
   margin-left: 3px;
 }
@@ -320,7 +339,7 @@ a.text-button {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 10px 16px 8px;
+  padding: 14px 16px 10px;
 }
 .engine-toggle,
 .list-language {
@@ -332,8 +351,9 @@ a.text-button {
   padding: 2px;
 }
 .engine-toggle {
-  margin-right: auto;
+  margin-left: auto;
 }
+.list-language { margin-right: auto; background: #0e1012; border-color: transparent; padding: 3px; }
 .engine-tab,
 .list-language button {
   border: 0;
@@ -345,7 +365,9 @@ a.text-button {
   font-size: 13px;
 }
 .list-language button {
-  padding-inline: 10px;
+  padding-inline: clamp(8px, 2.6vw, 17px);
+  font-size: 13px;
+  white-space: nowrap;
 }
 .engine-tab:hover,
 .list-language button:hover {
@@ -354,14 +376,14 @@ a.text-button {
 }
 .engine-tab[aria-selected='true'],
 .list-language button[aria-pressed='true'] {
-  background: var(--accent);
-  color: #201d10;
+  background: #2b2f35;
+  color: #f6f7fa;
   font-weight: 600;
 }
 .engine-tab:disabled {
   opacity: 0.55;
 }
-@media (max-width: 420px) {
+@media (max-width: 450px) {
   .subtitle-bar {
     gap: 6px;
     padding-inline: 10px;
@@ -375,6 +397,11 @@ a.text-button {
     order: 1;
     flex-basis: 100%;
   }
+}
+@media (max-width: 370px) {
+  .subtitle-bar { gap: 4px; padding-inline: 6px; }
+  .list-language button { padding-inline: 5px; font-size: 12px; }
+  .subtitle-bar #vocab-toggle { padding-inline: 5px; }
 }
 .icon-button {
   flex: none;
@@ -393,6 +420,7 @@ a.text-button {
   background: #343020;
 }
 .translate-status {
+  margin: 0 18px 6px;
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -430,6 +458,9 @@ a.text-button {
   background: var(--surface);
   border: 1px solid #303436;
   border-radius: 10px;
+  overflow-y: auto;
+  max-height: 52vh;
+  flex-shrink: 0;
 }
 .drawer-field {
   display: flex;
@@ -478,14 +509,21 @@ a.text-button {
 }
 .transcript-tools {
   display: flex;
+  position: relative;
+  align-items: center;
   gap: 10px;
-  padding: 0 16px 10px;
+  padding: 0 16px 12px;
+  border-bottom: 1px solid var(--border);
 }
+.transcript-tools > svg { position: absolute; left: 26px; color: var(--muted); pointer-events: none; }
+.transcript-tools #clip-current { display: grid; place-items: center; width: 25px; height: 30px; padding: 0; }
 .transcript-tools input {
   flex: 1;
   min-width: 0;
   font-size: 13px;
-  padding: 7px 10px;
+  padding: 7px 10px 7px 32px;
+  border-color: transparent;
+  background: #1c1f23;
 }
 .transcript-tools button {
   flex: none;
@@ -517,7 +555,7 @@ a.text-button {
   margin-left: auto;
 }
 .transcript-list {
-  padding: 2px 11px 18px;
+  padding: 5px 10px 18px;
 }
 .cue-row {
   position: relative;
@@ -528,7 +566,7 @@ a.text-button {
   position: relative;
   display: block;
   text-align: left;
-  padding: 13px 15px 12px 50px;
+  padding: 10px 15px 14px;
   border: 1px solid transparent;
   border-radius: 12px;
   overflow-wrap: anywhere;
@@ -538,7 +576,7 @@ a.text-button {
 .cue-number {
   position: absolute;
   left: 10px;
-  top: 15px;
+  top: 11px;
   min-width: 25px;
   height: 23px;
   padding: 0 3px;
@@ -556,17 +594,20 @@ a.text-button {
   line-height: 24px;
   font-variant-numeric: tabular-nums;
   color: #93999d;
-  margin: 8px 128px 0 0;
+  margin: 0 186px 5px 30px;
+  white-space: nowrap;
 }
 .cue-row:is(:hover,:focus-within) .cue { background: var(--surface); }
 .cue-row .cue.in-clip {
   border-color: #edc65b4d;
   background: #edc65b0a;
 }
-.cue-row .cue.active { background: #edc65b12; }
+.cue-row .cue.active {
+  background: #f2cc600e;
+  box-shadow: inset 3px 0 var(--accent);
+}
 .cue.active .cue-number {
-  color: #181710;
-  background: var(--accent);
+  color: var(--accent);
   font-weight: 650;
 }
 .cue.active time { color: #c3b58e; }
@@ -574,12 +615,13 @@ a.text-button {
   display: flex;
   position: absolute;
   right: 10px;
-  bottom: 10px;
+  top: 8px;
   gap: 2px;
   opacity: 0;
   transition: opacity .12s;
 }
 .cue-row:is(:hover,:focus-within) .cue-actions,
+.cue-actions:has(.reading),
 .cue:is(.active,.in-clip) + .cue-actions { opacity: 1; }
 .cue-actions button {
   width: 29px;
@@ -601,6 +643,7 @@ a.text-button {
   stroke-linecap: round;
 }
 .cue.in-clip + .cue-actions [data-cut],
+.cue-actions .reading,
 .cue-actions button:is(:hover,:focus-visible) {
   color: var(--accent);
   background: #edc65b16;
@@ -612,12 +655,28 @@ a.text-button {
   .cue { padding-left: 12px; }
   .cue-number { display: none; }
   .cue-actions button { width: 26px; }
-  .cue time { margin-right: 110px; }
+  .cue time { margin: 0 162px 5px 0; }
 }
+#line-reader {
+  margin: 0 5px 10px;
+  border: 1px solid #38413e;
+  border-radius: 10px;
+  background: #171d1c;
+  padding: 8px 14px 12px;
+  color: #d2dad8;
+}
+.read-head { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 12px; }
+.read-head button { color: inherit; min-height: 28px; }
+.read-head .read-status { margin-left: auto; color: #f0d077; font-variant-numeric: tabular-nums; }
+[data-read-close] { font-size: 18px; }
+.read-text { margin-top: 4px; font-size: 17px; line-height: 1.75; overflow-wrap: anywhere; }
+#line-reader :is(strong,b) { color: #f9d76f; font-weight: 700; }
+.sound-link { color: #6cdecb; font-weight: 600; }
+.read-error { color: #ffa398; font-size: 12px; }
 .cue .original {
   display: block;
-  font-size: 15px;
-  line-height: 1.8;
+  font-size: 17px;
+  line-height: 1.58;
   color: #e7eae9;
   white-space: pre-line;
 }
@@ -625,8 +684,8 @@ a.text-button {
   display: block;
   margin-top: 6px;
   font-size: 14px;
-  color: #bcc3c1;
-  line-height: 1.8;
+  color: #a6adb7;
+  line-height: 1.65;
   white-space: pre-line;
 }
 
@@ -635,10 +694,13 @@ a.text-button {
   font-weight: 600;
 }
 .cue.active .translation {
-  color: #eceef2;
+  color: #c5c9d0;
 }
+.blind-placeholder { display: block; color: var(--muted); font-size: 14px; }
+.cue.active .blind-placeholder { color: var(--accent); }
+.cue-row:has([data-peek], [data-conceal]) .cue-actions { opacity: 1; }
 .large-captions .cue .original {
-  font-size: 18px;
+  font-size: 20px;
 }
 .large-captions .cue .translation {
   font-size: 16px;
@@ -2470,7 +2532,7 @@ dialog .text-button {
   color: var(--accent);
 }
 .select-hint:not([hidden]) + #caption-range { display: none; }
-.cue-number.boundary {
+.cue .cue-number.boundary, .cue.active .cue-number.boundary {
   background: var(--accent);
   color: var(--bg);
   font-weight: 650;

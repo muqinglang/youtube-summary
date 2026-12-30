@@ -56,6 +56,14 @@ describe('learning player video identity', () => {
       .filter((command) => ['loadModule', 'unloadModule'].includes(command.func));
   }
 
+  it('distinguishes buffering from user pauses while dictating a line', () => {
+    receive(delivery(videoId));
+    receive({ event: 'onStateChange', info: 3 });
+    expect(onState.mock.lastCall?.[0]).toMatchObject({ paused: true, buffering: true });
+    receive({ event: 'onStateChange', info: 2 });
+    expect(onState.mock.lastCall?.[0]).toEqual({ currentTime: 42, duration: 300, paused: true });
+  });
+
   it('loops only on real ends and ignores duplicate end packets and manual pauses', () => {
     receive(delivery(videoId));
     playerWindow.postMessage.mockClear();

@@ -40,8 +40,8 @@ export const IMPORTED_SRT =
   '1\n00:00:00,000 --> 00:00:10,000\nImported introduction.\n\n2\n00:00:20,000 --> 00:00:30,000\nImported evidence.\n';
 
 /** PCM audio gives a real, seekable HTMLVideoElement without generated browser mocks. */
-export function silentMedia(): Buffer {
-  const samples = 8_000 * 45;
+export function silentMedia(seconds = 45): Buffer {
+  const samples = 8_000 * seconds;
   const buffer = Buffer.alloc(44 + samples * 2);
   buffer.write('RIFF', 0);
   buffer.writeUInt32LE(buffer.length - 8, 4);

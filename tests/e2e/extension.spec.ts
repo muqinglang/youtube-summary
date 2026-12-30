@@ -210,7 +210,7 @@ test.beforeAll(async () => {
       });
     } else if (url.pathname === '/api/timedtext') {
       captionRequests.push(url.href);
-      expect([VIDEO_ID, 'TESTVIDEO02', FALLBACK_ID]).toContain(url.searchParams.get('v'));
+      expect([VIDEO_ID, 'TESTVIDEO02', FALLBACK_ID, 'PASSCOUNT01']).toContain(url.searchParams.get('v'));
       expect(url.searchParams.get('signature')).toBe('fixture');
       // The signed fixture URL has no fmt; preserve its native parameters.
       expect(url.searchParams.get('fmt')).toBeNull();
@@ -321,7 +321,7 @@ test('independent learning page: source untouched, embedded playback, real API, 
     ),
   ).toHaveCount(0);
   await panel.locator('#tab-transcript').click();
-  await panel.locator('[data-cue="2"]').click();
+  await panel.locator('[data-cue="2"] time').click();
   await expect
     .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
     .toBeCloseTo(20, 0);
@@ -379,14 +379,14 @@ test('independent learning page: source untouched, embedded playback, real API, 
   await panel.locator('#engine-ai').click();
   await panel.locator('#translate-btn').click();
   await expect(panel.locator('.translation')).toHaveCount(4);
-  await panel.locator('[data-cue="2"]').click();
+  await panel.locator('[data-cue="2"] time').click();
   await expect(learning.locator('#original')).toHaveText('Check evidence before deciding.');
   // The mock echoes each cue, so pairing is what matters; the number is only a batch position.
   await expect(learning.locator('#translated')).toContainText('译文');
   await expect(learning.locator('#translated')).toContainText('Check evidence before deciding.');
   // The list's own mode leaves the caption under the video as it is.
   const english = panel.getByRole('button', { name: 'English', exact: true });
-  const both = panel.getByRole('button', { name: '中英', exact: true });
+  const both = panel.getByRole('button', { name: 'English and Chinese', exact: true });
   await english.click();
   await expect(panel.locator('#display-mode')).toHaveValue('original');
   await expect(english).toHaveAttribute('aria-pressed', 'true');
@@ -418,7 +418,7 @@ test('independent learning page: source untouched, embedded playback, real API, 
   provider.setMode('hold');
   try {
     await panel.locator('[data-cue="2"] .original').click({ position: { x: 9, y: 10 } });
-    await expect(toggle).toHaveText('中');
+    await expect(toggle).toHaveText('ZH');
     await actions.getByRole('button', { name: 'Copy “Check”' }).click();
     await expect(panel.locator('body')).toHaveAttribute('data-copied', 'Check');
     await expect(actions.getByRole('link')).toHaveAttribute('href', /\/english\/direct\/\?q=Check$/);
@@ -465,7 +465,7 @@ test('independent learning page: source untouched, embedded playback, real API, 
   await panel.locator('#explain-close').click();
   await panel.locator('[data-explain-cue="2"]').click();
   await expect(actions).toHaveCount(0);
-  await expect(toggle).toHaveText('中');
+  await expect(toggle).toHaveText('ZH');
   await expect(meaning).toContainText('Look carefully');
   await toggle.click();
   await expect(meaning).toHaveText('这里指仔细核实。');
@@ -820,6 +820,8 @@ test('API errors and cancellation recover; imported captions remain honest; clos
   await panel.locator('#question').fill('错误恢复测试：这段视频的证据是什么？');
   await panel.locator('#ask-btn').click();
   await expect(panel.locator('#notice')).toContainText('The AI refused access');
+  await panel.getByRole('button', { name: 'Dismiss message' }).click();
+  await expect(panel.locator('#notice')).toBeHidden();
   await expect(panel.locator('#ask-btn')).toBeEnabled();
   // A failed question leaves no half-finished reply, and goes back into the box to retry.
   await expect(panel.locator('.answer.is-pending')).toHaveCount(0);
@@ -947,7 +949,7 @@ test('source SPA changes cannot replace the learning video; closing the learning
   await openSubtitleSettings();
   await panel.locator('#reload-transcript').click();
   await expect(panel.locator('.cue')).toHaveCount(4);
-  await panel.locator('[data-cue="2"]').click();
+  await panel.locator('[data-cue="2"] time').click();
   await expect
     .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
     .toBeCloseTo(20, 0);
@@ -991,7 +993,7 @@ test('empty timedtext and delayed tracks recover through the native modern trans
     .poll(() => captionRequests.some((url) => new URL(url).searchParams.get('v') === FALLBACK_ID))
     .toBe(true);
   await expect(panel.locator('.cue')).toHaveCount(4);
-  await panel.locator('[data-cue="2"]').click();
+  await panel.locator('[data-cue="2"] time').click();
   await expect
     .poll(() => embed.locator('video').evaluate((video: HTMLVideoElement) => video.currentTime))
     .toBeCloseTo(20, 0);
@@ -1069,9 +1071,9 @@ test('a starred video shows in the learning center, opens from there, and can be
   await expect(panel.locator('.cue')).toHaveCount(4);
   expect(captionRequests.length).toBeGreaterThan(requestsBefore);
   expect(new URL(captionRequests[requestsBefore]!).searchParams.get('lang')).toBe('en-US');
-  await expect(panel.locator('[data-list-mode="original"]')).toHaveText('English');
-  await expect(panel.locator('[data-list-mode="bilingual"]')).toHaveText('中英');
-  await expect(panel.locator('#subtitle-languages')).toHaveText('English → 简体中文');
+  await expect(panel.locator('[data-list-mode="original"]')).toHaveAccessibleName('English');
+  await expect(panel.locator('[data-list-mode="bilingual"]')).toHaveAccessibleName('English and Chinese');
+  await expect(panel.locator('#subtitle-languages')).toHaveText('English → Simplified Chinese');
   // A previous build may have saved Arabic under this same video's default track.
   await learning.evaluate((id) => chrome.storage.session.set({
     ['learning-transcript:' + id]: {
@@ -1511,7 +1513,7 @@ test('a video with only Arabic captions offers English import without fetching t
       name: 'english.srt', mimeType: 'text/plain', buffer: Buffer.from(IMPORTED_SRT),
     });
     await expect(drawer.locator('.cue')).toHaveCount(2);
-    await expect(drawer.locator('[data-list-mode="original"]')).toHaveText('English');
+    await expect(drawer.locator('[data-list-mode="original"]')).toHaveAccessibleName('English');
   } finally {
     await page.close();
   }
@@ -1545,7 +1547,9 @@ test('study captions follow, translate and loop a whole sentence across rolling 
     await page.goto(new URL('learn.html?source=embed&videoId=STUDYTEST01&start=5', learning.url()).href);
     const drawer = page.frameLocator('#study-panel');
     await drawer.locator('#tab-transcript').click();
+    await drawer.locator('#settings-drawer-toggle').click();
     await drawer.locator('#engine-google').click();
+    await drawer.locator('#settings-drawer-toggle').click();
     await expect(drawer.locator('.cue')).toHaveCount(5);
     await expect(drawer.locator('.cue.active .original')).toHaveText(sentence);
     await expect(drawer.locator('[data-cue="3"] .original')).toHaveText("You're like a blank canvas.");
@@ -1684,6 +1688,12 @@ They wouldn’t have put it there if it didn’t do something.`),
   await expect(learning.locator('#original .vocab-slang')).toHaveText('spill the beans');
   await expect(panel.locator('[data-cue="0"] .original')).toHaveText(line);
   await learning.screenshot({ path: testInfo.outputPath('vocab.png') });
+  await panel.locator('#listen-only').click();
+  await panel.locator('[data-peek="0"]').click();
+  await expect(panel.locator('[data-cue="0"] .original')).toHaveText(line);
+  await expect(panel.locator('.slang-note, .original .vocab-slang, .cue .translation')).toHaveCount(0);
+  await panel.locator('#listen-only').click();
+  await expect(panel.locator('.slang-note')).toHaveCount(1);
   await toggle.click();
   await expect(panel.locator('.slang-note')).toHaveCount(0);
   await expect(learning.locator('#original span')).toHaveCount(0);
@@ -1697,6 +1707,277 @@ They wouldn’t have put it there if it didn’t do something.`),
   expect(calls()).toBe(1);
   await panel.locator('.original .vocab-slang').click({position: {x: 6, y: 7}});
   await expect(panel.locator('.word-actions').getByRole('button', {name: 'Copy “spill”'})).toBeVisible();
+});
+
+// eslint-disable-next-line no-empty-pattern
+test('pronunciation and dictation keep answers hidden, with local audio in Learning center', async ({}, testInfo) => {
+  const page = await context.newPage();
+  const fixture = {
+    name: 'dictation.srt', mimeType: 'text/plain',
+    buffer: Buffer.from("1\n00:00:00,000 --> 00:00:02,500\nThought they'd brighten up the place.\n\n2\n00:00:02,500 --> 00:00:04,000\nGood job!\n" +
+      Array.from({length: 12}, (_, i) =>
+        '\n' + (i + 3) + '\n00:00:' + (10 + i * 2) + ',000 --> 00:00:' + (12 + i * 2) + ',000\nPractice line ' + i + '.\n'
+      ).join('')),
+  };
+  try {
+    await page.goto(new URL('learn.html?source=embed&videoId=TESTVIDEO01&start=3', learning.url()).href);
+    const video = page.frameLocator('#player').locator('video');
+    const drawer = page.frameLocator('#study-panel');
+    await expect(video).toHaveAttribute('data-connected','true');
+    await expect(drawer.locator('.cue')).toHaveCount(4);
+    await drawer.locator('#tab-transcript').click();
+    await drawer.locator('#subtitle-file').setInputFiles(fixture);
+    await expect(drawer.locator('.cue')).toHaveCount(14);
+    await drawer.locator('body').evaluate(body => {
+      const rates: number[] = [];
+      Object.defineProperty(window,'speechSynthesis',{value:{
+        getVoices:()=>[],cancel:()=>{},
+        speak:(utterance:SpeechSynthesisUtterance)=>{
+          rates.push(utterance.rate);
+          body.dataset.rates=rates.join(',');
+          body.dataset.spoken=utterance.text;
+          setTimeout(()=>utterance.dispatchEvent(new Event('end')),100);
+        },
+      }});
+    });
+    await page.locator('#play').click();
+    await expect(page.locator('#play')).toHaveAttribute('data-paused','false');
+    const button=drawer.locator('[data-read-line="0"]').first();
+    await button.click();
+    await expect(page.locator('#play')).toHaveAttribute('data-paused','true');
+    await expect(drawer.locator('#line-reader .read-text')).toContainText("brighten‿up");
+    await expect(drawer.locator('#line-reader .read-text strong')).toContainText(['brighten','place']);
+    await expect(drawer.locator('body')).toHaveAttribute('data-rates','1,0.75');
+    await expect(drawer.locator('body')).toHaveAttribute('data-spoken',"Thought they'd brighten up the place.");
+    await expect(drawer.locator('.read-status')).toHaveText('Replay');
+    await drawer.locator('#view-transcript').screenshot({path:testInfo.outputPath('pronunciation.png')});
+    await button.click();
+    await button.click();
+    await expect(drawer.locator('#line-reader')).toHaveCount(0);
+    await button.click();
+    const pagesBefore = context.pages().length;
+    await page.locator('#captions-toggle').click();
+    await page.locator('#captions-options [data-value="bilingual"]').click();
+    await expect(page.locator('#subtitles')).toBeVisible();
+    const nativeCaptions = page.frameLocator('#player').locator('#native-captions');
+    await nativeCaptions.evaluate((element) => element.removeAttribute('hidden'));
+    await drawer.locator('#dictation-open').click();
+    const exercise = page.frameLocator('#dictation-panel');
+    // The playhead is on the second line, even though the reader last spoke line one.
+    await expect(exercise.locator('#line')).toHaveValue('2');
+    await expect(exercise.locator('textarea')).toHaveCount(14);
+    await expect(exercise.locator('body')).not.toContainText('Good job');
+    expect(context.pages()).toHaveLength(pagesBefore);
+    await expect(page.locator('#study-panel')).toBeHidden();
+    await expect(nativeCaptions).toBeHidden();
+    await expect(page.locator('#subtitles')).toBeHidden();
+    await expect(exercise.locator('body')).not.toContainText('brighten');
+    await expect(exercise.locator('iframe')).toHaveCount(0);
+    await exercise.locator('textarea').nth(1).fill('my draft');
+    await exercise.locator('.play-line').first().click();
+    await expect(exercise.locator('#line')).toHaveValue('1');
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>!v.paused)).toBe(true);
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.paused && v.currentTime>=2.4 && v.currentTime<3)).toBe(true);
+    await expect(page.locator('#subtitles')).toBeHidden();
+    await exercise.locator('#answer').fill('Thought they would');
+    await exercise.locator('#hint').click();
+    await expect(exercise.locator('#initials')).toContainText('T…');
+    await expect(exercise.locator('body')).not.toContainText('brighten');
+    await page.screenshot({path:testInfo.outputPath('inline-right.png')});
+    await expect(exercise.locator('header button:visible')).toHaveAccessibleName('Exit dictation');
+    await expect(exercise.locator('#leave svg')).toBeVisible();
+    await expect(exercise.locator('#local-tab, #position')).toHaveCount(0);
+    await expect(page.locator('#dictation-panel')).toBeInViewport({ratio: 0.98});
+    await expect(exercise.locator('#answer')).toHaveValue('Thought they would');
+    await exercise.locator('#answer').press('Enter');
+    await expect(exercise.locator('#checked-count')).toContainText('1 / 14');
+    await expect(exercise.locator('#result')).toContainText('brighten');
+    await exercise.locator('#answer').press('Tab');
+    await expect(exercise.locator('#result')).toBeHidden();
+    await expect(exercise.locator('#answer')).toHaveValue('my draft');
+    await expect(exercise.locator('body')).not.toContainText('brighten');
+    await exercise.locator('#repeat').check();
+    const playingSecond = () => video.evaluate((v:HTMLVideoElement)=>!v.paused && v.currentTime>=2.49 && v.currentTime<3.9);
+    const stoppedSecond = () => video.evaluate((v:HTMLVideoElement)=>v.paused && v.currentTime>=3.9 && v.currentTime<4.2);
+    await expect.poll(playingSecond).toBe(true);
+    await expect.poll(stoppedSecond, {intervals:[60]}).toBe(true);
+    await expect.poll(playingSecond).toBe(true);
+    await exercise.locator('#repeat').uncheck();
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.paused)).toBe(true);
+    await page.locator('#play').click();
+    await expect.poll(playingSecond).toBe(true);
+    await expect.poll(stoppedSecond).toBe(true);
+    await video.evaluate((v: HTMLVideoElement)=>v.play());
+    await expect.poll(playingSecond).toBe(true);
+    await expect.poll(stoppedSecond).toBe(true);
+    await exercise.locator('textarea').last().fill('last line');
+    await expect(exercise.locator('#line')).toHaveValue('14');
+    await exercise.locator('#line').fill('1');
+    await exercise.locator('#line').press('Enter');
+    await expect(exercise.locator('#answer')).toHaveValue('Thought they would');
+    const center = await context.newPage();
+    await center.goto(new URL('center.html', learning.url()).href);
+    const opened = context.waitForEvent('page');
+    await center.locator('.dictation-link').click();
+    const dict=await opened;
+    try {
+      await dict.locator('#subtitle-file').setInputFiles(fixture);
+      await expect(dict.locator('#line')).toHaveValue('1');
+      await expect(dict.locator('#result')).toBeHidden();
+      await expect(dict.locator('body')).not.toContainText('brighten');
+      await expect(dict.locator('iframe')).toHaveCount(0);
+      await dict.locator('#media-file').setInputFiles({name:'lesson.wav',mimeType:'audio/wav',buffer:silentMedia()});
+      await expect(dict.locator('#picture')).toBeHidden();
+      await dict.locator('#next').click();
+      await dict.locator('#repeat').check();
+      await expect(dict.locator('#listen')).toHaveAccessibleName(/^Stop playback,/);
+      await dict.locator('#answer').fill('good new');
+      await dict.locator('#check').click();
+      await expect(dict.locator('.missing')).toHaveText('job');
+      await expect(dict.locator('.extra')).toHaveText('new');
+      await dict.locator('#prev').click();
+      await expect(dict.locator('#listen')).toHaveAccessibleName(/^Play line 1,/);
+      await expect(dict.locator('#result')).toBeHidden();
+      await dict.locator('#answer').fill("thought they'd brighten up the place");
+      await dict.locator('#answer').press('Control+Enter');
+      await expect(dict.locator('#result')).toContainText('All correct!');
+      await dict.screenshot({path:testInfo.outputPath('dictation.png')});
+      await dict.locator('#next').click();
+      await expect(dict.locator('#answer')).toHaveValue('good new');
+      await dict.reload();
+      await expect(dict.locator('#files')).toBeVisible();
+      await expect(dict.locator('iframe')).toHaveCount(0);
+      await dict.locator('#subtitle-file').setInputFiles(fixture);
+      await expect(dict.locator('#count')).toHaveText('14');
+      await expect(dict.locator('#listen')).toBeDisabled();
+    } finally { await dict.close(); await center.close(); }
+    await exercise.locator('#leave').click();
+    await expect(page.locator('#dictation-panel')).toHaveCount(0);
+    await expect(page.locator('#study-panel')).toBeVisible();
+    await expect(drawer.locator('#transcript-list')).toBeVisible();
+    await expect(page.locator('#subtitles')).toBeVisible();
+    await page.locator('#captions-toggle').click();
+    await page.locator('#captions-options [data-value="off"]').click();
+    await expect(page.locator('#subtitles')).toBeHidden();
+    await drawer.locator('#dictation-open').click();
+    await expect(exercise.locator('textarea').first()).toHaveValue('Thought they would');
+    await expect(exercise.locator('#correct-count')).toContainText('Review 1');
+    await exercise.locator('#correct-count').click();
+    await expect(exercise.locator('#line')).toHaveValue('1');
+    await expect(exercise.locator('#result')).toBeHidden();
+    await exercise.locator('.play-line').last().click();
+    await expect(drawer.locator('[data-cue="13"]')).toHaveClass(/active/);
+    await exercise.locator('#leave').click();
+    await expect(page.locator('#study-panel')).toBeVisible();
+    await expect(drawer.locator('[data-cue="13"]')).toBeInViewport({ratio: 0.9});
+    await expect(page.locator('#subtitles')).toBeHidden();
+    await page.locator('#captions-toggle').click();
+    await page.locator('#captions-options [data-value="bilingual"]').click();
+  } finally { await page.close(); }
+});
+
+// eslint-disable-next-line no-empty-pattern
+test('counts complete passes manually, resizes the workspace and hides both languages during listening', async ({}, testInfo) => {
+  const page = await context.newPage();
+  try {
+    await page.route('https://www.youtube.com/fixture.wav', route =>
+      route.fulfill({ contentType:'audio/wav', body: silentMedia(4) }));
+    await page.goto(new URL('learn.html?source=embed&videoId=PASSCOUNT01&start=0',learning.url()).href);
+    const drawer = page.frameLocator('#study-panel');
+    const video = page.frameLocator('#player').locator('video');
+    await expect(video).toHaveAttribute('data-connected','true');
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.duration)).toBe(4);
+    await drawer.locator('#tab-transcript').click();
+    await expect(drawer.locator('.cue')).toHaveCount(4);
+    const sentences = {
+      name:'lesson.srt', mimeType:'text/plain',
+      buffer: Buffer.from('1\n00:00:00,000 --> 00:00:02,000\nReady to get started?\n\n2\n00:00:02,000 --> 00:00:04,000\nLet’s give it a try.\n'),
+    };
+    await drawer.locator('#subtitle-file').setInputFiles(sentences);
+    await expect(drawer.locator('.cue')).toHaveCount(2);
+    const divider = page.locator('#splitter');
+    const width = await divider.getAttribute('aria-valuenow');
+    await divider.press('ArrowLeft');
+    await expect(divider).toHaveAttribute('aria-valuenow', String(Number(width)+20));
+    await divider.dblclick();
+    await expect(divider).toHaveAttribute('aria-valuenow', String(width));
+    await drawer.locator('#listen-only').click();
+    await expect(drawer.locator('.cue .original, .cue .translation')).toHaveCount(0);
+    await expect(page.locator('#subtitles')).toBeHidden();
+    await drawer.locator('[data-peek="0"]').click();
+    await expect(drawer.locator('.original')).toHaveCount(1);
+    await drawer.locator('[data-list-mode="original"]').click();
+    await expect(page.locator('#subtitles')).toBeVisible();
+    // Deliver one more clock sample before the iframe acknowledges the pause.
+    await video.evaluate((v: HTMLVideoElement) => {
+      const pause = v.pause.bind(v);
+      v.pause = () => {
+        v.dispatchEvent(new Event('timeupdate'));
+        pause();
+      };
+    });
+    await page.locator('#auto-pause').click();
+    await page.locator('#play').click();
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.paused && v.currentTime>=2 && v.currentTime<2.6)).toBe(true);
+    await expect(page.locator('.pass-total')).toContainText('0 passes');
+    await expect(drawer.locator('.cue.active .original')).toHaveText('Ready to get started?');
+    const complete = page.locator('#pass-complete');
+    const undo = page.locator('#pass-undo');
+    await expect(complete).toHaveAccessibleName('Mark one pass as complete');
+    await expect(undo).toHaveAccessibleName('Undo today’s last pass');
+    await expect(complete.locator('svg')).toBeVisible();
+    await expect(undo.locator('svg')).toBeVisible();
+    await expect(undo).toBeDisabled();
+    await complete.click();
+    await expect(page.locator('.pass-round')).toHaveText('Today: 1 pass');
+    await expect(page.locator('.pass-total')).toHaveText('Total: 1 pass');
+    await page.locator('#study-passes').screenshot({ path: testInfo.outputPath('pass-actions.png') });
+    await page.screenshot({path:testInfo.outputPath('study-progress.png')});
+    await undo.click();
+    await expect(undo).toBeDisabled();
+    await expect(page.locator('.pass-round')).toHaveText('Today: 0 passes');
+    await page.locator('#auto-pause').click();
+    await page.locator('#play').click();
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.ended)).toBe(true);
+    await expect(page.locator('.pass-total')).toHaveText('Total: 0 passes');
+    await complete.click();
+    await complete.click();
+    await expect(page.locator('.pass-round')).toHaveText('Today: 2 passes');
+    await undo.click();
+    await page.reload();
+    await expect(page.locator('.pass-total')).toContainText('1 pass');
+    await expect(drawer.locator('.cue')).toHaveCount(4);
+    await drawer.locator('#subtitle-file').setInputFiles(sentences);
+    await expect(drawer.locator('.cue')).toHaveCount(2);
+    await expect(page.locator('#next-line')).toBeEnabled();
+    await page.locator('#next-line').click();
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>!v.paused && v.currentTime>=2)).toBe(true);
+    await expect(page.locator('.pass-round')).toHaveText('Today: 1 pass');
+    await expect(page.locator('.pass-total')).toContainText('1 pass');
+    await page.locator('#previous-line').click();
+    await expect.poll(()=>video.evaluate((v:HTMLVideoElement)=>v.currentTime)).toBeLessThan(1);
+    await drawer.locator('#dictation-open').click();
+    const exercise = page.frameLocator('#dictation-panel');
+    await exercise.locator('textarea').first().fill('first account');
+    const ownerKey = 'sidenote:dataOwner';
+    const originalOwner = await page.evaluate(async key => (await chrome.storage.local.get(key))[key], ownerKey);
+    try {
+      await page.evaluate(key => chrome.storage.local.set({ [key]: 'other-learner' }), ownerKey);
+      await expect(page.locator('#dictation-panel')).toHaveCount(0);
+      await expect(page.locator('.pass-total')).toHaveText('Total: 0 passes');
+      await drawer.locator('#dictation-open').click();
+      await expect(exercise.locator('textarea').first()).toHaveValue('');
+      await exercise.locator('#leave').click();
+      await complete.click();
+      await complete.click();
+    } finally {
+      await page.evaluate(({key, owner}) => owner === undefined ? chrome.storage.local.remove(key) :
+        chrome.storage.local.set({ [key]: owner }), {key: ownerKey, owner: originalOwner});
+    }
+    await expect(page.locator('.pass-total')).toHaveText('Total: 1 pass');
+    await drawer.locator('#dictation-open').click();
+    await expect(exercise.locator('textarea').first()).toHaveValue('first account');
+  } finally { await page.close(); }
 });
 
 // eslint-disable-next-line no-empty-pattern
@@ -1751,4 +2032,24 @@ test('loop menu switches between infinite clip, entire video and normal playback
   } finally {
     await page.close();
   }
+});
+
+test('signing out hides the open study record and signing back in restores it', async () => {
+  const meter = learning.locator('#study-passes');
+  await expect(meter).toBeVisible();
+  await learning.locator('#pass-complete').click();
+  const before = await meter.locator('.pass-total').innerText();
+  try {
+    await learning.evaluate(() => chrome.storage.local.remove('sidenote:session'));
+    await expect(panel.locator('#sign-in')).toBeVisible();
+    await expect(meter).toBeHidden();
+    await expect(learning.locator('#subtitles')).toBeHidden();
+  } finally {
+    await learning.evaluate(origin => chrome.storage.local.set({
+      'sidenote:session': { value: 'e2e-session', origin },
+    }), new URL(DEFAULT_HOSTED_URL).origin);
+  }
+  await expect(meter).toBeVisible();
+  await expect(meter.locator('.pass-total')).toHaveText(before);
+  await expect(panel.locator('#sign-in')).toBeHidden();
 });

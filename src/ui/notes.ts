@@ -19,7 +19,7 @@ const MAX_INDEXED = 300;
 export const MAX_CLIPS = 500;
 /** The account takes nothing larger, so a list that fits here is one that can also be kept there. */
 const MAX_BYTES = 1024 * 1024;
-const OWNER_KEY = 'sidenote:dataOwner';
+export const OWNER_KEY = 'sidenote:dataOwner';
 
 /**
  * A video's notes and when they last changed on this machine, which is what decides whether this

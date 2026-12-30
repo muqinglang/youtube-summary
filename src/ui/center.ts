@@ -116,7 +116,7 @@ function card(entry: Favorite): HTMLElement {
   const notes = videos.find((video) => video.videoId === entry.videoId)?.clips.length ?? 0;
   const meta = [
     entry.author,
-    `Starred ${new Date(entry.savedAt).toLocaleDateString()}`,
+    `Starred ${new Date(entry.savedAt).toLocaleDateString('en-US')}`,
     notes ? `${notes} ${notes === 1 ? 'note' : 'notes'}` : '',
   ].filter(Boolean);
   const actions = node('div', 'video-actions');
@@ -270,7 +270,7 @@ function retellItem(videoId: string, attempt: RetellAttempt): HTMLElement {
     node(
       'p',
       'retell-question',
-      `${attempt.question || 'Whole video'} · ${new Date(attempt.createdAt).toLocaleDateString()}`,
+      `${attempt.question || 'Whole video'} · ${new Date(attempt.createdAt).toLocaleDateString('en-US')}`,
     ),
   );
   const text = node('p', 'note-text', attempt.text);

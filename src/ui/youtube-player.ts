@@ -2,10 +2,12 @@ export interface PlaybackState {
   currentTime: number;
   duration: number;
   paused: boolean;
+  buffering?: boolean;
 }
 
 /** YouTube's embedded player owns playback. Only its own frame can update the local clock. */
 export class YoutubePlayer {
+  onSeek?: () => void;
   private ready = false;
   private ended = false;
   private repeating = false;
@@ -162,6 +164,8 @@ export class YoutubePlayer {
   // Re-arm only after playback resumes. Pausing near the end must not rewind.
   private playbackStatus(status: number) {
     this.state.paused = status !== 1;
+    if (status === 3) this.state.buffering = true;
+    else delete this.state.buffering;
     if (status === 1) this.ended = false;
     if (status !== 0 || this.ended) return;
     this.ended = true;
@@ -197,6 +201,7 @@ export class YoutubePlayer {
   }
   seek(time: number) {
     this.requireReady();
+    this.onSeek?.();
     this.post('seekTo', [Math.max(0, time), true]);
   }
   toggle() {

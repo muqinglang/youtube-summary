@@ -1,7 +1,7 @@
 import type { VocabMark } from '../shared/types';
 import { escapeHtml as esc } from './dom';
 
-const labels = { slang: '俚语 / 习语', focus: '重点练习', optional: '了解即可' };
+const labels = { slang: 'Slang & idioms', focus: 'Key phrases', optional: 'Optional' };
 export type Highlight = { at: number; end: number; className: string; title: string };
 
 export function vocabHighlights(marks: VocabMark[] = [], offset = 0): Highlight[] {

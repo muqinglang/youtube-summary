@@ -1,7 +1,10 @@
 import '../shared/zod-setup';
+import { LineReader } from './line-reader';
+import { openDictationTab } from './dictation-session';
+import { createElement, Bookmark, Copy, Scissors, Repeat, Volume2, Sparkles, Eye, EyeOff, Settings2, Search, Captions, MessageCircle, Mic, X } from 'lucide';
 import { LISTENER_ICON } from '../shared/listener-icon';
 import { MASCOT_AVATAR, MASCOT_LOADING } from './mascot';
-import { clipTime, cueRange, practiceKey, validPick, validSegment, type Segment } from './practice';
+import { clipTime, cueAt, cueRange, practiceKey, validPick, validSegment, type Segment } from './practice';
 import { buildSrt, buildSubtitleMarkdown, subtitleLines } from '../core/exports';
 import { findCueIndex, formatTime, parseTranscript, studySentences } from '../core/transcript';
 import { getOriginPattern } from '../shared/endpoint';
@@ -366,7 +369,7 @@ function renderReview(attempt: RetellAttempt | undefined): void {
       'Question',
       retellTarget === OLDER && attempt.question ? `<p>${esc(attempt.question)}</p>` : '',
     ),
-    `<div class="retell-verdict"><span class="verdict-badge is-${review.verdict}">${VERDICT_LABELS[review.verdict]}</span><time>${esc(new Date(attempt.createdAt).toLocaleString('zh-CN', { dateStyle: 'short', timeStyle: 'short' }))}</time></div>`,
+    `<div class="retell-verdict"><span class="verdict-badge is-${review.verdict}">${VERDICT_LABELS[review.verdict]}</span><time>${esc(new Date(attempt.createdAt).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' }))}</time></div>`,
     section('Your retelling', `<p class="retell-mine" lang="en">${esc(attempt.text)}</p>`),
     section('Feedback', `<p>${esc(review.feedback)}</p>`),
     section(
@@ -437,7 +440,7 @@ function renderRetell(): void {
       text.lang = 'en';
       text.textContent = attempt.text;
       const time = document.createElement('time');
-      time.textContent = new Date(attempt.createdAt).toLocaleDateString('zh-CN');
+      time.textContent = new Date(attempt.createdAt).toLocaleDateString('en-US');
       button.append(badge, text, time);
       item.append(button);
       return item;
@@ -781,8 +784,8 @@ async function saveRange(range: Segment) {
   await addClip(range.start, text, translation, '', range.end, pick);
 }
 
-async function clipActiveCue(): Promise<void> {
-  const cue = state.transcript?.cues[state.activeCue];
+async function clipActiveCue(index = state.activeCue): Promise<void> {
+  const cue = state.transcript?.cues[index];
   if (!cue) {
     notice('No subtitle is playing yet to save.');
     return;
@@ -923,7 +926,7 @@ function toast(message: string): void {
 
 function notice(message: string, error = false): void {
   const target = $('#notice');
-  target.textContent = message;
+  $('#notice-message').textContent = message;
   target.hidden = !message;
   target.classList.toggle('error', error);
 }
@@ -940,12 +943,15 @@ function on(
   });
 }
 
+const reader = new LineReader(() => command({action:'pause'}));
+
 async function command(command: PlayerCommand): Promise<void> {
   if (tabId < 0) return;
   await send({ type: 'player:command', tabId, command });
 }
 
 async function seek(time: number): Promise<void> {
+  reader.close();
   resumeFollowing();
   await command({ action: 'seek', time });
   // The embedded player publishes the effective target, which may be clamped to the clip.
@@ -957,6 +963,7 @@ async function seek(time: number): Promise<void> {
 }
 
 function showTab(tab: Tab): void {
+  if (tab !== 'transcript') reader.close();
   state.tab = tab;
   document.querySelectorAll<HTMLButtonElement>('[data-tab]').forEach((button) => {
     const selected = button.dataset.tab === tab;
@@ -988,6 +995,7 @@ function resetResults(): void {
 }
 
 function resetVideo(): void {
+  reader.close();
   resetVocabulary();
   state.loadVersion++;
   closeExplainPanel();
@@ -1021,6 +1029,7 @@ function resetVideo(): void {
 function updateVideo(video: VideoInfo): void {
   const changed = state.video?.id !== video.id;
   const resumed = state.video?.paused && !video.paused;
+  if (resumed) reader.close();
   const jumped = Math.abs((state.video?.currentTime ?? video.currentTime) - video.currentTime) > 1.5;
   if (changed) resetVideo();
   const tracksChanged = JSON.stringify(state.video?.tracks) !== JSON.stringify(video.tracks);
@@ -1077,6 +1086,7 @@ async function loadTranscript(): Promise<void> {
 }
 
 function installTranscript(transcript: Transcript): void {
+  reader.close();
   if (!isEnglish(transcript.language)) throw new Error(NO_ENGLISH_CAPTIONS);
   if (transcript.source === 'youtube')
     transcript = { ...transcript, cues: studySentences(transcript.cues) };
@@ -1303,6 +1313,7 @@ const SPEAKER_ICON =
 
 /** Chrome speaks it on the machine: no service to call, no key, and it works offline. */
 function speak(text: string, lang: string): void {
+  reader.close();
   try {
     speechSynthesis.cancel();
     const utterance = new SpeechSynthesisUtterance(text);
@@ -1690,8 +1701,8 @@ function showExplanation(subject: ExplainSubject, language: ExplainLanguage): Pr
   subject.failure = undefined;
   const chinese = language === '简体中文';
   const toggle = $('#explain-language');
-  toggle.textContent = chinese ? 'EN' : '中';
-  toggle.title = chinese ? 'Show English explanation' : '查看中文翻译和解释';
+  toggle.textContent = chinese ? 'EN' : 'ZH';
+  toggle.title = chinese ? 'Show English explanation' : 'Show Chinese translation and explanation';
   toggle.setAttribute('aria-label', toggle.title);
   if (chinese && subject.mode === 'word' && subject.entry === undefined) {
     subject.entry = null;
@@ -1835,14 +1846,34 @@ function applyDisplayMode(mode: DisplayMode): void {
   publishPreferences();
 }
 
+let blind = false;
+let peek = -1;
+function listenOnly(enabled: boolean) {
+  blind = enabled;
+  peek = -1;
+  reader.close();
+  if (enabled) {
+    closeExplainPanel();
+    state.query = '';
+    $<HTMLInputElement>('#search').value = '';
+  }
+  $<HTMLInputElement>('#search').disabled = enabled;
+  $('#listen-only').setAttribute('aria-pressed', String(enabled));
+  window.parent.postMessage({ type: 'sidenote:listen', enabled }, location.origin);
+  syncListControls();
+  renderTranscript();
+  resumeFollowing();
+}
+
 function syncListControls(): void {
   for (const button of document.querySelectorAll<HTMLElement>('[data-list-mode]'))
-    button.setAttribute('aria-pressed', String(button.dataset.listMode === state.listMode));
+    button.setAttribute('aria-pressed', String(!blind && button.dataset.listMode === state.listMode));
   $<HTMLSelectElement>('#display-mode').value = state.listMode;
 }
 
 /** The subtitle list on the right, independent of the caption under the video. */
 function applyListMode(mode: DisplayMode): void {
+  if (blind) listenOnly(false);
   state.listMode = mode;
   try {
     localStorage.setItem(LIST_MODE_KEY, mode);
@@ -1962,12 +1993,11 @@ function loopLines(index: number, extend: boolean) {
   practiceMessage({ range });
 }
 
+const paths = (icon: typeof Copy) => createElement(icon).innerHTML;
 const cueIcons = {
-  cut: '<circle cx="6" cy="6" r="3.25"/><circle cx="6" cy="18" r="3.25"/><path d="m8.4 8.3 12 11.2M8.4 15.7 20.4 4.5"/>',
-  loop: '<path d="m16 2 4 4-4 4M4 11V9a3 3 0 0 1 3-3h13m-12 8-4 4 4 4m12-9v2a3 3 0 0 1-3 3H4"/>',
-  'copy-cue': '<rect x="8" y="8" width="12" height="13" rx="2"/><path d="M15 5V3H4v12h1"/>',
-  'explain-cue':
-    '<path d="M10 3c0 5.6 2.4 8 8 8-5.6 0-8 2.4-8 8 0-5.6-2.4-8-8-8 5.6 0 8-2.4 8-8ZM19 2v5m-2.5-2.5h5M19 16v5m-2.5-2.5h5"/>',
+  'read-line': paths(Volume2), cut: paths(Scissors), loop: paths(Repeat),
+  'copy-cue': paths(Copy), 'explain-cue': paths(Sparkles), 'save-cue': paths(Bookmark),
+  peek: paths(Eye), conceal: paths(EyeOff),
 };
 
 function cueAction(icon: keyof typeof cueIcons, index: number, label: string) {
@@ -2064,12 +2094,14 @@ function renderTranscript(): void {
     const lookup =
       explainSubject?.mode === 'word' && explainSubject.cue === index ? explainSubject.term : '';
     const vocab = visibleVocabulary(index);
+    // Peeking in Listen mode should never reveal a glossary or vocabulary translation.
     const source =
-      marked || lookup || vocab ? markTerms(cue.text, marked ?? [], lookup, vocab) : esc(cue.text);
-    const original =
-      state.listMode !== 'translated' ? `<span class="original">${source}</span>` : '';
+      !blind && (marked || lookup || vocab) ? markTerms(cue.text, marked ?? [], lookup, vocab) : esc(cue.text);
+    const masked = blind && peek !== index;
+    const original = masked ? '<span class="blind-placeholder">Listen and recall</span>' :
+      blind || state.listMode !== 'translated' ? `<span class="original">${source}</span>` : '';
     const translated =
-      state.listMode !== 'original' && state.translations[cue.id]
+      !blind && state.listMode !== 'original' && state.translations[cue.id]
         ? `<span class="translation">${esc(state.translations[cue.id] || '')}</span>`
         : '';
     const pending =
@@ -2086,13 +2118,16 @@ function renderTranscript(): void {
       `<div class="cue-row">
         <button class="cue${active ? ' active' : ''}" data-cue="${index}" data-seek="${cue.start}"${active ? ' aria-current="true"' : ''}>
           <span class="cue-number" aria-hidden="true">${index + 1}</span>
-          ${original}${original && vocab ? slangNotes(cue.text, vocab) : ''}${translated}${pending}
           <time>${time} – ${formatTime(cue.end)}</time>
+          ${original}${!blind && original && vocab ? slangNotes(cue.text, vocab) : ''}${translated}${pending}
         </button>
         <div class="cue-actions">
           ${practice}
-          ${cueAction('copy-cue', index, 'Copy this line')}
-          ${cueAction('explain-cue', index, 'Ask AI to explain this line')}
+          ${blind ? cueAction(masked ? 'peek' : 'conceal', index, masked ? 'Reveal this line' : 'Hide this line') :
+            cueAction('read-line', index, 'Read aloud · normal then slow') +
+            cueAction('copy-cue', index, 'Copy this line') +
+            cueAction('save-cue', index, 'Save this line to notes') +
+            cueAction('explain-cue', index, 'Ask AI to explain this line')}
         </div>
       </div>`,
     );
@@ -2103,6 +2138,7 @@ function renderTranscript(): void {
     parts.join('') ||
     '<div class="empty"><h2>No matching subtitles</h2><p>Try another word, or clear the search to see them all.</p><button class="button" data-search-clear>Clear search</button></div>';
   if (workspace) paintSelection();
+  reader.paint();
   scheduleFollow();
 }
 
@@ -2117,6 +2153,7 @@ function scheduleFollow() {
 
 function followCurrent(): void {
   if (
+    reader.index !== undefined ||
     !state.follow ||
     browsing ||
     selectingClip ||
@@ -2157,6 +2194,10 @@ function updatePlayback(): void {
     document.querySelector('.cue.active')?.classList.remove('active');
     document.querySelector('.cue[aria-current]')?.removeAttribute('aria-current');
     state.activeCue = index;
+    if (blind && peek !== -1) {
+      peek = -1;
+      renderTranscript();
+    }
     const current = document.querySelector(`[data-cue="${index}"]`);
     current?.classList.add('active');
     current?.setAttribute('aria-current', 'true');
@@ -2191,6 +2232,7 @@ function updateActions(): void {
     Boolean(state.job) ||
     savingTranslationEngine;
   $<HTMLButtonElement>('#translate-btn').disabled = unavailable;
+  $<HTMLButtonElement>('#dictation-open').disabled = !state.transcript?.cues.length || state.loading;
   const marking = state.jobTask === 'vocab';
   $<HTMLButtonElement>('#vocab-toggle').disabled = !state.transcript || state.loading || marking;
   $<HTMLButtonElement>('#vocab-start').disabled = unavailable;
@@ -3146,9 +3188,8 @@ async function signIn(): Promise<void> {
     if (!(await chrome.permissions.request({ origins: [origin] })))
       throw new Error('Allow access to the Sidenote service to save notes to your account.');
     await send<PublicSettings>({ type: 'account:signIn' });
-    // Starting over is simpler than finishing half an initialisation, and it guarantees nothing
-    // from before sign-in, or from another account, is still on screen.
-    location.reload();
+    // The workspace reloads its panel on session changes, including in other open tabs.
+    if (!workspace) location.reload();
   } catch (error) {
     $('#sign-in-error').textContent = errorMessage(error);
     $('#sign-in-error').hidden = false;
@@ -3281,6 +3322,19 @@ async function importTranscript(): Promise<void> {
 
 function bindEvents(): void {
   $('#guide-modes').hidden = !workspace;
+  $('#listen-only').hidden = !workspace;
+  if (workspace) $('#tab-guide').textContent = 'AI Picks';
+  for (const [id, icon] of Object.entries({
+    'tab-guide': Sparkles, 'tab-transcript': Captions, 'tab-chat': MessageCircle, 'tab-retell': Mic,
+    'settings-drawer-toggle': Settings2, 'clip-current': Bookmark, 'notice-close': X,
+  })) {
+    if (id === 'settings-drawer-toggle' || id === 'clip-current') $('#' + id).textContent = '';
+    $('#' + id).prepend(createElement(icon, { width:'16',height:'16','stroke-width':'1.7' }));
+  }
+  $('#clip-current').setAttribute('aria-label', 'Save note');
+  on('#notice-close', 'click', () => notice(''));
+  $('#search').before(createElement(Search, {width:'15',height:'15'}));
+  on('#listen-only','click', () => listenOnly(!blind));
   guideMode(workspace);
   on('#select-clip', 'click', () => {
     selectingClip = !selectingClip;
@@ -3323,6 +3377,15 @@ function bindEvents(): void {
     const target = (event.target as Element).closest<HTMLElement>('button');
     if (!target) return;
     const data = target.dataset;
+    if (data.peek !== undefined || data.conceal !== undefined) {
+      peek = data.peek !== undefined ? Number(data.peek) : -1;
+      renderTranscript();
+      return;
+    }
+    if (data.saveCue !== undefined) {
+      void clipActiveCue(Number(data.saveCue)).catch((cause: unknown) => notice(errorMessage(cause),true));
+      return;
+    }
     if (data.tab) showTab(data.tab as Tab);
     if (data.guideMode) guideMode(data.guideMode === 'picks');
     if ('findPicks' in data) {
@@ -3351,10 +3414,12 @@ function bindEvents(): void {
       return;
     }
     if (data.cut !== undefined) {
+      reader.close();
       cutLine(Number(data.cut));
       return;
     }
     if (data.loop !== undefined) {
+      reader.close();
       selectingClip = false;
       loopLines(Number(data.loop), event.shiftKey);
       return;
@@ -3365,6 +3430,16 @@ function bindEvents(): void {
       if (selectionInside(target)) return;
       if(data.cue !== undefined) clipAnchor = Number(data.cue);
       void seek(Number(data.seek)).catch((error: unknown) => notice(errorMessage(error), true));
+    }
+    if (data.readLine !== undefined || data.readControl !== undefined) {
+      const index = Number(data.readLine ?? data.readControl);
+      const line = state.transcript?.cues[index];
+      if (line) void reader.toggle(index, line.text).catch((error: unknown) => notice(errorMessage(error), true));
+      return;
+    }
+    if ('readClose' in data) {
+      reader.close();
+      return;
     }
     if (data.copyCue !== undefined) {
       void copyCue(Number(data.copyCue)).catch((error: unknown) =>
@@ -3447,6 +3522,17 @@ function bindEvents(): void {
   });
 
   on('#reload-transcript', 'click', loadTranscript);
+  on('#dictation-open', 'click', async () => {
+    const { video, transcript } = state;
+    if (!video || !transcript) return;
+    const index = cueAt(transcript.cues, video.currentTime);
+    reader.close();
+    await command({ action: 'pause' });
+    const data = { videoId: video.id, index, cues: transcript.cues };
+    if (!workspace) return openDictationTab(data);
+    if (selectingClip) $('#select-clip').click();
+    window.parent.postMessage({ type: 'sidenote:dictation', data }, location.origin);
+  });
   on('#import-open', 'click', () => $<HTMLInputElement>('#subtitle-file').click());
   on('#subtitle-file', 'change', importTranscript);
   on('#translate-btn', 'click', () => forceTranslateAll());
@@ -3540,6 +3626,7 @@ function bindEvents(): void {
   });
   on('#cancel-job', 'click', () => state.job?.abort());
   on('#search', 'input', () => {
+    reader.close();
     state.query = $<HTMLInputElement>('#search').value.trim();
     state.windowStart = 0;
     renderTranscript();
@@ -3611,7 +3698,7 @@ function bindEvents(): void {
   on('#account-signout', 'click', async () => {
     await send<PublicSettings>({ type: 'account:signOut' });
     // Back to the sign-in screen. Nothing is deleted, from the account or from this machine.
-    location.reload();
+    if (!workspace) location.reload();
   });
   on('#account-refresh', 'click', async () => {
     const status = await send<{ usage: { jobsToday: number; dailyJobLimit: number } }>({
@@ -3691,6 +3778,7 @@ function bindEvents(): void {
     if (event.key === 'Escape') closeExport();
   });
   window.addEventListener('pagehide', () => {
+    reader.close();
     document.querySelector<HTMLTextAreaElement>('.note-comment:focus')?.blur();
     state.job?.abort();
     cancelTranslator();
@@ -3724,6 +3812,7 @@ function bindEvents(): void {
       if (event.data?.type === 'sidenote:learning-video')
         updateVideo(event.data.video as VideoInfo);
       if (event.data?.type === 'sidenote:learning-action') {
+        if (event.data.action === 'panel-visible') scheduleFollow();
         if (event.data.action === 'cancel-selection' && selectingClip) $('#select-clip').click();
         if (event.data.action === 'settings') $('#settings-open').click();
         if (event.data.action === 'guide') $('#guide-open').click();
@@ -3814,6 +3903,8 @@ async function initialize(): Promise<void> {
   for (const mark of document.querySelectorAll('.cat-mark')) mark.innerHTML = MASCOT_AVATAR;
   state.settings = await send<PublicSettings>({ type: 'settings:get' });
   // Notes and results are kept in the account, so there is nothing to use until there is one.
+  if (workspace)
+    window.parent.postMessage({ type: 'sidenote:account', signedIn: state.settings.hasSession }, location.origin);
   if (!state.settings.hasSession) {
     document.body.classList.add('signed-out');
     on('#sign-in', 'click', signIn);

@@ -51,6 +51,7 @@ await build({
     page: 'src/content/page.ts',
     learn: 'src/ui/learn.ts',
     center: 'src/ui/center.ts',
+    dictation: 'src/ui/dictation.ts',
   },
   format: 'iife',
 });

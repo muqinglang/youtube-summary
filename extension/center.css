@@ -51,6 +51,15 @@ button {
 .center-top img {
   border-radius: 7px;
 }
+.dictation-link {
+  margin-left: auto;
+  padding: 7px 14px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  color: var(--gold);
+  text-decoration: none;
+}
+.dictation-link:hover { background: var(--control); }
 .center-top h1 {
   margin: 0;
   font-size: 16px;

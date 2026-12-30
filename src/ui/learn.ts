@@ -7,11 +7,14 @@ import { highlightText, vocabHighlights } from './vocabulary';
 import { element as $, errorMessage } from './dom';
 import { isSaved, readFavorites, setFavorite, syncFavorites } from './favorites';
 import { EmbeddedSource } from './embedded-source';
-import { accountCloud } from './notes';
+import { accountCloud, OWNER_KEY } from './notes';
 import { send } from './runtime';
 import { YoutubePlayer } from './youtube-player';
-import { practiceKey, validSegment, type Segment } from './practice';
+import type { DictationControls, DictationData, DictationFrame } from './dictation-session';
+import { cueAt, practiceKey, validSegment, type Segment } from './practice';
 import { practiceControls, type PublishRange } from './practice-controls';
+import { studyMeter } from './study-passes';
+import { studyLayout } from './study-layout';
 
 const params = new URLSearchParams(location.search);
 const videoId = params.get('videoId') || '';
@@ -21,6 +24,9 @@ const sourceTabId = direct ? 0 : params.has('tabId') ? Number(params.get('tabId'
 let embeddedSource: EmbeddedSource | undefined;
 const start = Math.max(0, Math.min(604800, Number(params.get('start')) || 0));
 const panel = $<HTMLIFrameElement>('#study-panel');
+let dictation: DictationFrame | undefined;
+let draftKey = '';
+let dictationControls: DictationControls | undefined;
 let video: VideoInfo;
 let player: YoutubePlayer;
 let loops: ReturnType<typeof practiceControls>;
@@ -101,7 +107,7 @@ function applyPreferences(next: LearningPreferences) {
   const previous = preferences;
   preferences = next;
   $<HTMLButtonElement>('#settings').disabled = next.busy;
-  $('#subtitles').hidden = !next.overlayEnabled;
+  $('#subtitles').hidden = Boolean(dictation) || !next.overlayEnabled;
   const showing = next.overlayEnabled ? next.displayMode : 'off';
   const label = CAPTION_MODES.find((mode) => mode.value === showing) ?? CAPTION_MODES[0];
   $('#captions-toggle').setAttribute('aria-pressed', String(next.overlayEnabled));
@@ -117,7 +123,7 @@ function error(message: string) {
 }
 function publishVideo() {
   if (!video) return;
-  const currentTime = loops?.practice.captionTime(video) ?? video.currentTime;
+  const currentTime = heldSentence ?? loops?.practice.captionTime(video) ?? video.currentTime;
   panel.contentWindow?.postMessage({ type: 'sidenote:learning-video', video: {...video, currentTime} }, location.origin);
   $('#elapsed').textContent = formatTime(video.currentTime);
   $('#duration').textContent = formatTime(video.duration);
@@ -181,7 +187,7 @@ function pieceAt(pieces: string[], progress: number): number {
 
 /** Only unusually long cues need to advance through multiple pages while playing. */
 function paintCaption() {
-  if (!caption) return;
+  if (!caption || dictation) return;
   const original = $('#original');
   const translated = $('#translated');
   const width = $('#subtitles').clientWidth;
@@ -293,11 +299,15 @@ async function request(request: RuntimeRequest): Promise<unknown> {
   if (request.type !== 'player:command') throw new Error('The study page does not support this.');
   const command = request.command;
   if (command.action === 'seek') {
+    if (dictation) {
+      dictationControls?.seek(command.time);
+      return null;
+    }
     const target = loops.practice.seekTarget(command.time);
     player.seek(target);
     video.currentTime = Math.min(target, video.duration || target);
     publishVideo();
-  } else if (command.action === 'togglePlay') loops.togglePlay();
+  } else if (command.action === 'togglePlay') togglePlayback();
   else if (command.action === 'pause') {
     if (loops.practice.phase === 'gap') loops.interrupt();
     player.pause();
@@ -367,6 +377,99 @@ function panelAction(action: string, value?: string | boolean) {
   );
 }
 
+let pauseEnd: number | undefined;
+let heldSentence: number | undefined;
+function enableSentenceControls() {
+  for (const id of ['#previous-line', '#next-line', '#auto-pause', '#replay-line'])
+    $<HTMLButtonElement>(id).disabled = !playerReady || !loops.practice.cues.length;
+}
+function pauseAtSentenceEnd(wasPaused = video.paused) {
+  const { cues, active } = loops.practice;
+  if (!cues.length || active || player.loopVideo || dictation || $('#auto-pause').getAttribute('aria-pressed') !== 'true') {
+    pauseEnd = heldSentence = undefined;
+    return;
+  }
+  // The iframe can still report "playing" between pauseVideo and its acknowledgement.
+  // Keep the finished line until playback actually resumes or the position changes.
+  if (heldSentence !== undefined && Math.abs(heldSentence - video.currentTime) > 0.7) heldSentence = undefined;
+  if (video.paused || (heldSentence !== undefined && !wasPaused)) return;
+  heldSentence = undefined;
+  if (pauseEnd !== undefined && video.currentTime >= pauseEnd) {
+    const overshoot = video.currentTime - pauseEnd;
+    pauseEnd = undefined;
+    if (overshoot < 0.7) {
+      heldSentence = video.currentTime - overshoot - 0.01;
+      player.pause();
+      return;
+    }
+  }
+  const i = cueAt(cues, video.currentTime);
+  const cue = cues[i];
+  if (cue && cue.end > video.currentTime)
+    pauseEnd = Math.min(cue.end, cues[i+1]?.start ?? cue.end);
+}
+
+function playLine(offset: number) {
+  const { cues } = loops.practice;
+  const i = cueAt(cues, heldSentence ?? video.currentTime);
+  const cue = cues[i];
+  if (!cue || dictation) return;
+  const delta = video.currentTime < cue.start && offset > 0 ? 0 : offset;
+  const target = cues[Math.max(0, Math.min(i + delta, cues.length - 1))]!;
+  pendingRepeat = undefined;
+  if (loops.practice.range || player.loopVideo) loops.selectRepeat('off', playerReady);
+  player.seek(target.start);
+  player.play();
+}
+
+function togglePlayback() {
+  if (dictation) dictationControls?.togglePlayback();
+  else loops.togglePlay();
+}
+
+function openDictation(data: DictationData) {
+  if (dictation || data.videoId !== videoId || !data.cues.length) return;
+  closeMenus();
+  pendingRepeat = undefined;
+  const priorRange = loops.practice.range;
+  const priorSpeed = Number($('#speed-toggle').textContent?.replace('×', '')) || 1;
+  loops.selectRepeat('off', playerReady);
+  player.pause();
+  player.setExternalCaptions(true, true);
+  const frame = document.createElement('iframe') as DictationFrame;
+  dictation = frame;
+  document.body.classList.add('dictating');
+  $('#subtitles').hidden = true;
+  frame.id = 'dictation-panel';
+  frame.title = 'Dictation';
+  frame.session = {
+    ...data,
+    draftKey,
+    player,
+    connect(controls) {
+      dictationControls = controls;
+      if (playerReady) controls.clock(video);
+    },
+    close() {
+      dictationControls = undefined;
+      dictation = undefined;
+      frame.remove();
+      document.body.classList.remove('dictating');
+      $('#subtitles').hidden = preferences?.overlayEnabled === false;
+      paintCaption();
+      panel.contentDocument?.getElementById('dictation-open')?.focus();
+      panelAction('panel-visible');
+      if (playerReady && player.matchesVideo) {
+        player.pause();
+        player.speed(priorSpeed);
+        if (priorRange) loops.open(priorRange);
+      }
+    },
+  };
+  frame.src = chrome.runtime.getURL('dictation.html');
+  panel.after(frame);
+}
+
 async function initialize() {
   if (!/^[\w-]{11}$/.test(videoId) || !Number.isInteger(sourceTabId) || sourceTabId < 0)
     throw new Error('This study link is invalid. Open it again from Sidenote AI on the YouTube video.');
@@ -396,6 +499,15 @@ async function initialize() {
     request,
   };
   const frame = $<HTMLIFrameElement>('#player');
+  const studyOwner = (value: unknown) => typeof value === 'string' ? value : 'local';
+  const owner = studyOwner((await chrome.storage.local.get(OWNER_KEY))[OWNER_KEY]);
+  const keyForDrafts = (id: string) => 'sidenote:dictation:' + id + ':' + videoId;
+  draftKey = keyForDrafts(owner);
+  const switchPasses = studyMeter(videoId, owner, $('#study-passes'));
+  studyLayout(() => {
+    captionPieces.width = -1;
+    paintCaption();
+  });
   const preset = { start, end: Number(params.get('end')) };
   let playOnReady = validSegment(preset) && params.get('view') === 'practice';
   if (direct) embeddedSource = new EmbeddedSource(frame, videoId);
@@ -404,6 +516,7 @@ async function initialize() {
     videoId,
     start,
     (state) => {
+      const wasPaused = video.paused;
       video = {
         ...video,
         currentTime: state.currentTime,
@@ -413,13 +526,18 @@ async function initialize() {
       $('#player-error').hidden = true;
       if (!playerReady && player.matchesVideo && state.duration > 0) {
         playerReady = true;
+        enableSentenceControls();
         // Cached picks can be clickable before the embed accepts seek/play. A closed or
         // edited selection no longer has the same range object and must not start later.
         if (pendingRepeat && pendingRepeat === loops.practice.range) loops.repeat(pendingRepeat);
-        else if (playOnReady && !loops.practice.range && !player.loopVideo) loops.repeat(preset);
+        else if (!dictation && playOnReady && !loops.practice.range && !player.loopVideo) loops.repeat(preset);
         pendingRepeat = undefined;
       }
-      if (player.matchesVideo) loops.practice.tick(video);
+      if (player.matchesVideo) {
+        loops.practice.tick(video);
+        pauseAtSentenceEnd(wasPaused);
+      }
+      if (playerReady && player.matchesVideo) dictationControls?.clock(state);
       publishVideo();
     },
     (message) => {
@@ -434,6 +552,9 @@ async function initialize() {
       error(message);
     },
   );
+  player.onSeek = () => {
+    pauseEnd = heldSentence = undefined;
+  };
   loops = practiceControls(player, () => video, publishRange, error);
   if (!playOnReady && validSegment(preset)) loops.open(preset);
   loadingMetadata = direct ? Promise.resolve() : refreshMetadata();
@@ -444,11 +565,42 @@ async function initialize() {
   panel.src = chrome.runtime.getURL(
     `panel.html?workspace=1&tabId=${sourceTabId}${params.get('view') === 'retell' ? '&view=retell' : ''}`,
   );
+  // Sign-in happens in the panel. The parent can outlive several accounts.
+  chrome.storage.local.onChanged.addListener((changes) => {
+    if (!(OWNER_KEY in changes) && !('sidenote:session' in changes)) return;
+    if (dictationControls) dictationControls.leave();
+    else dictation?.session.close();
+    if (changes[OWNER_KEY]) {
+      const next = studyOwner(changes[OWNER_KEY].newValue);
+      draftKey = keyForDrafts(next);
+      switchPasses(next);
+    }
+    if ('sidenote:session' in changes) {
+      $('#study-passes').hidden = true;
+      document.body.classList.remove('listen-only');
+      caption = undefined;
+      $('#subtitles').hidden = true;
+      $('#original').textContent = '';
+      $('#translated').textContent = '';
+      pendingRepeat = undefined;
+      loops.selectRepeat('off', playerReady);
+      loops.setCues([]);
+      enableSentenceControls();
+      panel.contentWindow?.location.reload();
+    }
+  });
   sourcePoll = window.setInterval(() => {
     if (direct && video.tracks.length && video.title !== 'YouTube video') clearInterval(sourcePoll);
     else void refreshMetadata();
   }, 5000);
-  on('#play', () => loops.togglePlay());
+  on('#play', togglePlayback);
+  on('#previous-line', () => playLine(-1));
+  on('#next-line', () => playLine(1));
+  on('#auto-pause', () => {
+    pauseEnd = undefined;
+    $('#auto-pause').setAttribute('aria-pressed', String($('#auto-pause').getAttribute('aria-pressed') !== 'true'));
+    pauseAtSentenceEnd();
+  });
   $('#timeline').addEventListener('pointerdown', (event) => {
     timelinePointerId = event.pointerId;
   });
@@ -542,6 +694,7 @@ async function initialize() {
     if (!(event.target as Element | null)?.closest('.menu-wrap')) closeMenus();
   });
   document.addEventListener('keydown', (event) => {
+    if (dictation) return;
     if (event.key === 'Escape' && document.querySelector('.player-menu:not([hidden])')) {
       closeMenus();
       return;
@@ -569,11 +722,17 @@ async function initialize() {
     if (!(window.getSelection()?.isCollapsed ?? true)) return;
     const word = wordAtPoint(event.clientX, event.clientY);
     if (word) panelAction('lookup', word);
+    else playLine(0);
+  });
+  on('#replay-line', () => playLine(0));
+  on('#translated', () => {
+    if (!window.getSelection()?.toString()) playLine(0);
   });
   on('#explain-caption', () => panelAction('explain-line'));
   on('#focus-toggle', () => {
     const focused = document.body.classList.toggle('focus-mode');
     $('#focus-toggle').setAttribute('aria-pressed', String(focused));
+    if (!focused) panelAction('panel-visible');
     $('#focus-toggle').title = focused ? 'Show the panel and subtitle bar again' : 'Focus: hide the side panel and subtitle bar for now';
   });
   on('#fullscreen', () =>
@@ -585,9 +744,19 @@ async function initialize() {
 }
 window.addEventListener('message', (event) => {
   if (event.source !== panel.contentWindow || event.origin !== location.origin) return;
+  if (event.data?.type === 'sidenote:account') $('#study-passes').hidden = !event.data.signedIn;
+  if (event.data?.type === 'sidenote:dictation' && loops) openDictation(event.data.data);
+  if (event.data?.type === 'sidenote:listen') {
+    document.body.classList.toggle('listen-only', event.data.enabled);
+    if (event.data.enabled) player.setExternalCaptions(true, true);
+  }
   if (event.data?.type === 'sidenote:practice' && loops) {
     const { cues, range, key, anchor, saved } = event.data;
-    if (Array.isArray(cues)) loops.setCues(cues);
+    if (Array.isArray(cues)) {
+      loops.setCues(cues);
+      pauseEnd = heldSentence = undefined;
+      enableSentenceControls();
+    }
     if (typeof anchor === 'number' && Number.isFinite(anchor) && anchor >= 0 && anchor <= 604800) {
       closeMenus();
       try {

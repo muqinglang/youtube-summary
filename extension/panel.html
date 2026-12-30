@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width,initial-scale=1" />
@@ -59,7 +59,10 @@
         <span id="video-duration"></span><span id="source-state">Waiting for subtitles</span>
       </div>
     </section>
-    <div class="notice" id="notice" role="status" hidden></div>
+    <div class="notice" id="notice" hidden>
+      <span id="notice-message" role="status"></span>
+      <button type="button" id="notice-close" title="Dismiss message" aria-label="Dismiss message"></button>
+    </div>
     <nav class="tabs" role="tablist" aria-label="Study tools">
       <button
         id="tab-guide"
@@ -107,16 +110,13 @@
         aria-labelledby="tab-transcript"
       >
         <div class="subtitle-bar">
-          <div class="engine-toggle" role="group" aria-label="Translation engine">
-            <button id="engine-google" class="engine-tab" aria-selected="true">Default</button
-            ><button id="engine-ai" class="engine-tab" aria-selected="false">AI</button>
+          <div class="list-language" role="group" aria-label="Subtitle list language">
+            <button data-list-mode="original" aria-pressed="false" aria-label="English">EN</button>
+            <button data-list-mode="bilingual" aria-pressed="true" aria-label="English and Chinese">EN + ZH</button>
+            <button id="listen-only" aria-pressed="false" title="Hide both languages and listen" hidden>Listen</button>
+            <button id="dictation-open" title="Practice dictation from this line" aria-label="Dictation" disabled>Dictation</button>
           </div>
           <button id="vocab-toggle" aria-pressed="false" aria-controls="vocab-bar" title="Preview slang and useful English expressions">AI Vocab</button>
-          <div class="list-language" role="group" aria-label="Subtitle list language">
-            <button data-list-mode="original" aria-pressed="false">English</button
-            ><button data-list-mode="bilingual" aria-pressed="true">中英</button>
-          </div>
-          <span class="translate-status" id="translate-status" hidden></span>
           <button
             id="settings-drawer-toggle"
             class="icon-button"
@@ -130,9 +130,9 @@
         </div>
         <div id="vocab-bar" hidden>
           <div class="vocab-legend">
-            <span class="vocab-slang">俚语 / 习语</span>
-            <span class="vocab-focus">重点练习</span>
-            <span class="vocab-optional">了解即可</span>
+            <span class="vocab-slang">Slang &amp; idioms</span>
+            <span class="vocab-focus">Key phrases</span>
+            <span class="vocab-optional">Optional</span>
             <span id="vocab-status" role="status"></span>
             <button id="vocab-stop" class="text-button" hidden>Cancel</button>
           </div>
@@ -142,13 +142,19 @@
           </div>
         </div>
         <div class="settings-drawer" id="settings-drawer" hidden>
-          <div class="drawer-field" id="subtitle-languages">English → 简体中文</div>
+          <div class="drawer-field">
+            <span id="subtitle-languages">English → Simplified Chinese</span>
+            <div class="engine-toggle" role="group" aria-label="Translation engine">
+              <button id="engine-google" class="engine-tab" aria-selected="true">Default</button>
+              <button id="engine-ai" class="engine-tab" aria-selected="false">AI</button>
+            </div>
+          </div>
           <div class="drawer-field">
             <label for="display-mode">List shows</label
             ><select id="display-mode">
-              <option value="bilingual">中英</option>
+              <option value="bilingual">English and Chinese</option>
               <option value="original">English</option>
-              <option value="translated">简体中文</option>
+              <option value="translated">Simplified Chinese</option>
             </select>
           </div>
           <div class="drawer-field">
@@ -185,7 +191,7 @@
             type="search"
             id="search"
             aria-label="Search subtitles"
-            placeholder="Search original or translation"
+            placeholder="Search subtitles"
           /><button id="select-clip" class="text-button" aria-pressed="false" title="Select the first and last subtitle to loop" hidden>Select</button>
           <button id="clip-current" class="text-button" title="Save the line now playing to your notes">
             Save note</button
@@ -193,6 +199,7 @@
             Follow
           </button>
         </div>
+        <span class="translate-status" id="translate-status" hidden></span>
         <div id="transcript-list" class="scroll transcript-list" tabindex="0" aria-label="Subtitle list">
           <div class="empty">
             <div class="empty-mark">CC</div>
@@ -228,7 +235,7 @@
           <span>Questions from the subtitles. Tap Answer to reveal.</span
           ><div id="guide-language" class="guide-language" role="group" aria-label="Guide language">
             <button data-guide-language="en" aria-pressed="false">English</button
-            ><button data-guide-language="zh" aria-pressed="false" lang="zh-CN">中文</button
+            ><button data-guide-language="zh" aria-pressed="false">Chinese</button
             ><button data-guide-language="both" aria-pressed="true">Both</button>
           </div
           ><button id="guide-refresh" class="text-button" data-generate-guide hidden>
@@ -564,7 +571,7 @@
       <div class="explain-panel-head">
         <span id="explain-panel-icon" class="explain-panel-icon" aria-hidden="true"></span
         ><span id="explain-panel-title">AI explanation</span>
-        <button id="explain-language" class="icon-button" hidden>中</button>
+        <button id="explain-language" class="icon-button" hidden>ZH</button>
         <button id="explain-panel-clip" class="button small">Save note</button
         ><button id="explain-close" class="icon-button explain-close" aria-label="Close">✕</button>
       </div>

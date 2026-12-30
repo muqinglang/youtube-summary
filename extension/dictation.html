@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="referrer" content="strict-origin-when-cross-origin" />
+    <meta name="color-scheme" content="dark" />
+    <title>Dictation · Sidenote</title>
+    <link rel="icon" href="icons/32.png" />
+    <link rel="stylesheet" href="dictation.css" />
+    <script defer src="dictation.js"></script>
+  </head>
+  <body>
+    <header>
+      <img src="icons/32.png" alt="" width="27" height="27" />
+      <h1>Dictation</h1>
+      <button id="leave" title="Exit dictation" aria-label="Exit dictation" hidden></button>
+      <div id="sources" hidden role="group" aria-label="Audio source">
+        <button id="youtube">YouTube audio</button>
+        <button id="local">Local audio</button>
+      </div>
+    </header>
+    <main>
+      <section id="picture" hidden aria-label="Video"></section>
+      <section id="practice">
+        <div id="files" hidden>
+          <h2>Practice with local files</h2>
+          <p>Choose a media file and matching subtitles. Video is hidden by default. Your files stay on this device.</p>
+          <div class="file-row">
+            <button id="choose-media">Choose video or audio</button
+            ><span id="media-name">MP4 / WebM / MP3 / WAV</span>
+            <input id="media-file" type="file" accept="audio/*,video/*" hidden />
+          </div>
+          <div class="file-row">
+            <button id="choose-subtitles">Choose English subtitles</button
+            ><span id="subtitle-name">SRT / VTT</span>
+            <input id="subtitle-file" type="file" accept=".srt,.vtt" hidden />
+          </div>
+          <label id="picture-option" hidden
+            ><input type="checkbox" id="show-picture" /> Show video</label
+          >
+        </div>
+        <p id="message" role="status" hidden></p>
+        <div id="exercise" hidden>
+          <div class="practice-progress">
+            <span id="checked-count"></span>
+            <progress id="checked-progress" value="0" max="1" aria-label="Lines checked"></progress>
+            <button id="correct-count" title="Jump to the next line to review"></button>
+            <button id="clear-drafts" title="Clear dictation history for this video" hidden>Clear</button>
+          </div>
+          <div class="transport">
+            <div class="line-info">
+              <button id="prev" aria-label="Previous line" title="Previous line">‹</button>
+              <input id="line" type="number" min="1" aria-label="Go to line" />
+              <span>/ <span id="count"></span></span>
+              <button id="next" aria-label="Next line" title="Next line">›</button>
+            </div>
+            <select id="speed" aria-label="Playback speed">
+              <option value="0.5">0.5×</option>
+              <option value="0.75">0.75×</option>
+              <option value="1" selected>1×</option>
+              <option value="1.25">1.25×</option>
+            </select>
+            <label><input type="checkbox" id="repeat" /> Loop line</label>
+          </div>
+          <ol id="sentences" aria-label="Line-by-line dictation"></ol>
+          <template id="sentence">
+            <li class="sentence">
+              <div class="sentence-head">
+                <button class="play-line"><span class="play-icon" aria-hidden="true">▶</span><time></time></button>
+                <span class="number"></span>
+              </div>
+              <textarea lang="en" rows="1" placeholder="Type what you hear…"
+                spellcheck="false" autocorrect="off" autocomplete="off" autocapitalize="off"></textarea>
+            </li>
+          </template>
+          <div id="feedback">
+            <div class="actions">
+              <button id="check" class="primary">Check</button>
+              <button id="hint" title="Show the first letter of each word, one at a time">Hint</button>
+              <button id="reveal">Show answer</button>
+              <span class="keys" title="Ctrl + Space to replay this line">Enter to check · Tab for next line</span>
+            </div>
+            <p id="initials" aria-live="polite" lang="en" hidden></p>
+            <section id="result" hidden aria-live="polite"></section>
+          </div>
+        </div>
+      </section>
+    </main>
+  </body>
+</html>

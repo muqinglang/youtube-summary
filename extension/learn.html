@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -25,6 +25,14 @@
       <div class="lesson-heading">
         <h1 id="lesson-title">Opening the video…</h1>
         <p id="lesson-author">YouTube</p>
+      </div>
+      <div id="study-passes" hidden>
+        <div aria-live="polite" aria-atomic="true">
+          <strong class="pass-round"></strong>
+          <span class="pass-total"></span>
+        </div>
+        <button id="pass-complete" class="icon-btn" title="Mark one pass as complete" aria-label="Mark one pass as complete" disabled></button>
+        <button id="pass-undo" class="icon-btn" title="Undo today’s last pass" aria-label="Undo today’s last pass" disabled></button>
       </div>
       <nav class="top-actions" aria-label="Study settings">
         <img class="brand" src="icons/32.png" width="28" height="28" alt="Sidenote" />
@@ -121,6 +129,7 @@
           </div>
           <div id="player-error" class="player-error" role="status" hidden></div>
           <div class="subtitles" id="subtitles" aria-live="off">
+            <button id="replay-line" title="Replay this sentence" aria-label="Replay this sentence" disabled></button>
             <p id="original">Subtitles appear here as the video plays</p>
             <p id="translated"></p>
             <button
@@ -145,12 +154,14 @@
           <div class="playback">
             <div class="playback-row">
               <div class="playback-main">
+                <button id="previous-line" title="Previous sentence" aria-label="Previous sentence" disabled></button>
                 <button id="play" aria-label="Play or pause" data-paused="true">
                   <svg class="player-icon" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true">
                     <path class="play-shape" d="M5 3.9a1 1 0 0 1 1.5-.9L17 9.1a1 1 0 0 1 0 1.8L6.5 17A1 1 0 0 1 5 16.1z"/>
                     <path class="pause-shape" d="M4 4h4v12H4zm8 0h4v12h-4z"/>
                   </svg>
                 </button>
+                <button id="next-line" title="Next sentence" aria-label="Next sentence" disabled></button>
                 <button id="backward" title="Back 10 seconds" aria-label="Back 10 seconds">
                   <svg viewBox="0 0 24 24" class="line-icon" aria-hidden="true"><path transform="translate(24 0) scale(-1 1)" d="M19 7a9 9 0 1 0 2 7M19 2v5h-5"/><path stroke-width="1.45" d="m7 11 2-1.3V16m7-4.25a2 2 0 0 0-4 0v2.5a2 2 0 0 0 4 0z"/></svg>
                 </button>
@@ -170,6 +181,7 @@
                 <time id="duration">0:00</time>
               </div>
               <div class="playback-options">
+                <button id="auto-pause" aria-pressed="false" title="Pause at the end of each sentence" disabled>Auto-pause</button>
                 <div class="menu-wrap">
                   <div id="repeat-menu" class="player-menu" role="group" aria-label="Loop playback" hidden>
                     <div class="player-menu-head"><span>Loop playback</span><b id="repeat-now">Off</b></div>
@@ -238,6 +250,12 @@
                   <div id="captions-menu" class="player-menu" role="group" aria-label="Captions" hidden>
                     <div class="player-menu-head"><span>Captions</span></div>
                     <div class="player-menu-grid" id="captions-options"></div>
+                    <label class="caption-setting">Text size
+                      <select id="caption-size"><option value="0.85">Small</option><option value="1" selected>Default</option><option value="1.16">Large</option></select>
+                    </label>
+                    <label class="caption-setting">Line spacing
+                      <select id="caption-spacing"><option value="1.28">Compact</option><option value="1.48" selected>Default</option><option value="1.7">Relaxed</option></select>
+                    </label>
                   </div>
                   <button
                     id="captions-toggle"
@@ -329,6 +347,7 @@
           </div>
         </div>
       </section>
+      <div id="splitter" role="separator" aria-label="Resize subtitle panel" title="Drag to resize · Double-click to reset" aria-orientation="vertical" tabindex="0"></div>
       <aside class="study" aria-label="Subtitles and AI study tools">
         <iframe id="study-panel" title="Sidenote study panel"></iframe>
       </aside>
